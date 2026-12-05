@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>org.fgipsec.helper</string>
+    <!-- relative to the app bundle: the app registers this file with SMAppService, wherever the bundle is -->
+    <key>BundleProgram</key>
+    <string>Contents/MacOS/fgipsec</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>fgipsec</string>
+        <string>--daemon</string>
+    </array>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>org.fgipsec.app</string>
+    </array>
+    <!-- launchd listens; the helper starts on the first connection and exits when idle.
+         Mode 0666 (438): any local process may connect, the helper decides per connection whom it serves. -->
+    <key>Sockets</key>
+    <dict>
+        <key>Listener</key>
+        <dict>
+            <key>SockPathName</key>
+            <string>/var/run/fgipsec.sock</string>
+            <key>SockPathMode</key>
+            <integer>438</integer>
+        </dict>
+    </dict>
+    <key>StandardErrorPath</key>
+    <string>/var/log/fgipsec-helper.log</string>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+</dict>
+</plist>

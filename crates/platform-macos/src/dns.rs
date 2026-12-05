@@ -1,0 +1,189 @@
+//! The VPN's DNS servers, given to the system's resolver through SystemConfiguration: a DNS entry in the dynamic
+//! store, as VPN software adds one. It is a *temporary* value: configd removes it when our session with the store
+//! closes, so also when the helper dies (spike M2).
+//!
+//! Split tunnel: the servers answer for the profile's domains only (`SupplementalMatchDomains`), which are also
+//! used to complete short names. All traffic: they answer for every name (the empty match domain).
+
+use core_foundation::array::CFArray;
+use core_foundation::base::{CFType, TCFType};
+use core_foundation::dictionary::CFDictionary;
+use core_foundation::number::CFNumber;
+use core_foundation::string::{CFString, CFStringRef};
+use fgipsec_core::net::DnsName;
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::net::IpAddr;
+
+const KEY: &str = "State:/Network/Service/fgipsec/DNS";
+
+#[link(name = "SystemConfiguration", kind = "framework")]
+unsafe extern "C" {
+    fn SCDynamicStoreCreate(
+        allocator: *const c_void,
+        name: CFStringRef,
+        callout: *const c_void,
+        context: *mut c_void,
+    ) -> *const c_void;
+    fn SCDynamicStoreAddTemporaryValue(
+        store: *const c_void,
+        key: CFStringRef,
+        value: *const c_void,
+    ) -> u8;
+    fn SCDynamicStoreRemoveValue(store: *const c_void, key: CFStringRef) -> u8;
+    fn SCError() -> c_int;
+    fn SCErrorString(status: c_int) -> *const c_char;
+    fn CFRelease(cf: *const c_void);
+}
+
+fn last_error() -> String {
+    // SAFETY: SCErrorString returns a pointer to a static, NUL-terminated string for any status
+    unsafe { CStr::from_ptr(SCErrorString(SCError())) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// What goes into the store, as plain values: checked in tests without a store.
+#[derive(Debug, PartialEq)]
+struct Entry {
+    servers: Vec<String>,
+    match_domains: Vec<String>,
+    search_domains: Vec<String>,
+    /// whether the match domains stay out of the search list
+    no_search: bool,
+}
+
+/// None: nothing useful to set (no servers, or a split tunnel without domains to ask them for).
+fn entry(servers: &[IpAddr], full: bool, domains: &[DnsName]) -> Option<Entry> {
+    if servers.is_empty() || (!full && domains.is_empty()) {
+        return None;
+    }
+    let names: Vec<String> = domains.iter().map(|d| d.as_str().to_owned()).collect();
+    Some(Entry {
+        servers: servers.iter().map(ToString::to_string).collect(),
+        match_domains: if full {
+            vec![String::new()]
+        } else {
+            names.clone()
+        },
+        search_domains: if full { names } else { vec![] },
+        no_search: full,
+    })
+}
+
+fn strings(v: &[String]) -> CFType {
+    CFArray::from_CFTypes(&v.iter().map(|s| CFString::new(s)).collect::<Vec<_>>()).as_CFType()
+}
+
+/// The entry in the store. Dropping it removes the entry.
+pub struct Resolver {
+    store: *const c_void,
+}
+
+impl Resolver {
+    /// Tell the system to ask `servers`: for every name with `full`, else for names in `domains`. Ok(None) when
+    /// there is nothing to set.
+    pub fn set(
+        servers: &[IpAddr],
+        full: bool,
+        domains: &[DnsName],
+    ) -> Result<Option<Resolver>, String> {
+        let Some(e) = entry(servers, full, domains) else {
+            return Ok(None);
+        };
+        let mut pairs = vec![
+            (CFString::new("ServerAddresses"), strings(&e.servers)),
+            (
+                CFString::new("SupplementalMatchDomains"),
+                strings(&e.match_domains),
+            ),
+            (
+                CFString::new("SupplementalMatchDomainsNoSearch"),
+                CFNumber::from(i32::from(e.no_search)).as_CFType(),
+            ),
+        ];
+        if !e.search_domains.is_empty() {
+            pairs.push((CFString::new("SearchDomains"), strings(&e.search_domains)));
+        }
+        let dict = CFDictionary::from_CFType_pairs(&pairs);
+        let name = CFString::new("fgipsec");
+        let key = CFString::new(KEY);
+        // SAFETY: valid CFString; no callout and no context, which the API allows; the result is checked
+        let store = unsafe {
+            SCDynamicStoreCreate(
+                std::ptr::null(),
+                name.as_concrete_TypeRef(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+            )
+        };
+        if store.is_null() {
+            return Err(format!("no connection to configd: {}", last_error()));
+        }
+        let r = Resolver { store };
+        // an entry a session of ours left (possible only while that session is still open) would block ours
+        // SAFETY: store is a live SCDynamicStore, key a valid CFString
+        unsafe { SCDynamicStoreRemoveValue(r.store, key.as_concrete_TypeRef()) };
+        // SAFETY: store is live; key and dict are valid CF objects for the duration of the call
+        let ok = unsafe {
+            SCDynamicStoreAddTemporaryValue(
+                r.store,
+                key.as_concrete_TypeRef(),
+                dict.as_concrete_TypeRef().cast(),
+            )
+        };
+        if ok == 0 {
+            return Err(format!("the DNS entry wasn't accepted: {}", last_error()));
+        }
+        Ok(Some(r))
+    }
+}
+
+impl Drop for Resolver {
+    fn drop(&mut self) {
+        let key = CFString::new(KEY);
+        // SAFETY: store is the live SCDynamicStore we created and own; released exactly once, here
+        unsafe {
+            SCDynamicStoreRemoveValue(self.store, key.as_concrete_TypeRef());
+            CFRelease(self.store);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn servers() -> Vec<IpAddr> {
+        vec![
+            "10.10.10.1".parse().unwrap(),
+            "fd00:179::53".parse().unwrap(),
+        ]
+    }
+
+    fn domains() -> Vec<DnsName> {
+        vec!["corp.example".parse().unwrap()]
+    }
+
+    #[test]
+    fn split_tunnel_asks_the_vpn_servers_for_the_profile_domains() {
+        let e = entry(&servers(), false, &domains()).unwrap();
+        assert_eq!(e.servers, ["10.10.10.1", "fd00:179::53"]);
+        assert_eq!(e.match_domains, ["corp.example"]);
+        assert!(e.search_domains.is_empty() && !e.no_search, "{e:?}");
+    }
+
+    #[test]
+    fn all_traffic_asks_them_for_every_name() {
+        let e = entry(&servers(), true, &domains()).unwrap();
+        assert_eq!(e.match_domains, [""]);
+        assert_eq!(e.search_domains, ["corp.example"]);
+        assert!(e.no_search);
+        assert!(entry(&servers(), true, &[]).is_some());
+    }
+
+    #[test]
+    fn nothing_is_set_without_servers_or_without_a_use_for_them() {
+        assert_eq!(entry(&[], true, &domains()), None);
+        assert_eq!(entry(&servers(), false, &[]), None);
+    }
+}
