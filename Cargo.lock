@@ -1347,6 +1347,7 @@ dependencies = [
  "fgipsec-helper",
  "fgipsec-platform-linux",
  "fgipsec-platform-macos",
+ "fgipsec-platform-windows",
  "fgipsec-strongswan",
  "opener",
 ]
@@ -1368,6 +1369,7 @@ dependencies = [
  "serde_json",
  "toml",
  "vec1",
+ "windows-sys 0.61.2",
  "x509-parser",
  "zeroize",
 ]
@@ -1384,6 +1386,7 @@ dependencies = [
  "libc",
  "serde_json",
  "vec1",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1422,6 +1425,7 @@ version = "0.1.0"
 dependencies = [
  "fgipsec-core",
  "fgipsec-strongswan",
+ "serde_json",
  "windows-sys 0.61.2",
 ]
 

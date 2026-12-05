@@ -1,16 +1,18 @@
-//! The helper's entry on Linux and macOS: signals, the request on stdin, then stdin as the control channel.
+//! The helper's entry: signals (Linux and macOS), the request on stdin, then stdin as the control channel.
 
 use crate::session::{STOP, VERBOSE, blog, status};
 use fgipsec_core::protocol::{BackendEvent, BackendRequest};
 use std::io::BufRead;
 use std::sync::atomic::Ordering;
 
+#[cfg(unix)]
 extern "C" fn on_signal(_: libc::c_int) {
     STOP.store(true, Ordering::SeqCst);
 }
 
-/// Entry point for `fgipsec --backend`, run as root: read the request, then run the session with `run`.
-pub fn privileged_main(run: fn(&BackendRequest) -> Result<(), String>) -> i32 {
+/// Take the signals that end a session, and refuse to run without root.
+#[cfg(unix)]
+fn prepare() -> Result<(), String> {
     // SAFETY: on_signal only stores to an atomic, which is async-signal-safe; SIG_IGN needs no handler.
     unsafe {
         libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
@@ -20,9 +22,22 @@ pub fn privileged_main(run: fn(&BackendRequest) -> Result<(), String>) -> i32 {
     }
     // SAFETY: geteuid has no preconditions and can't fail.
     if unsafe { libc::geteuid() } != 0 {
-        status(BackendEvent::Error {
-            message: "backend must run as root".into(),
-        });
+        return Err("backend must run as root".into());
+    }
+    Ok(())
+}
+
+/// Windows: the service starts this process and ends it through stdin; what it may do is decided by the
+/// rights it runs with.
+#[cfg(windows)]
+fn prepare() -> Result<(), String> {
+    Ok(())
+}
+
+/// Entry point for `fgipsec --backend`, run as root: read the request, then run the session with `run`.
+pub fn privileged_main(run: fn(&BackendRequest) -> Result<(), String>) -> i32 {
+    if let Err(message) = prepare() {
+        status(BackendEvent::Error { message });
         return 1;
     }
     let mut first = String::new();

@@ -21,6 +21,10 @@ fgipsec-helper.workspace = true
 fgipsec-platform-linux.workspace = true
 fgipsec-strongswan.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+fgipsec-helper.workspace = true
+fgipsec-platform-windows.workspace = true
+
 [dev-dependencies]
 fgipsec-core = { workspace = true, features = ["testing"] }
 

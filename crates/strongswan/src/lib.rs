@@ -6,6 +6,6 @@ pub mod charon;
 mod engine;
 pub mod vici;
 #[cfg(windows)]
-mod winsys;
+pub mod winsys;
 
 pub use engine::StrongswanEngine;

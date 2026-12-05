@@ -6,16 +6,18 @@
 //! what each system does around it. Linux: `pkexec <app> --backend` runs it as root, it starts a private charon, and
 //! once the tunnel is up it drops to the user with CAP_NET_ADMIN. macOS: a LaunchDaemon (`daemon`) takes the app's
 //! connection on a socket and runs the session as its child, as root for the whole session, because removing routes
-//! at the end needs root there.
+//! at the end needs root there. Windows: a service (`service`) does the same on a named pipe.
 
 #[cfg(target_os = "macos")]
 mod daemon;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod entry;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod service;
 pub mod session;
 #[cfg(windows)]
 pub mod windows;
@@ -34,3 +36,12 @@ pub fn privileged_main() -> i32 {
 
 #[cfg(target_os = "macos")]
 pub use daemon::daemon_main;
+
+/// Entry point for `fgipsec --backend`, started by the service.
+#[cfg(windows)]
+pub fn privileged_main() -> i32 {
+    entry::privileged_main(windows::run_privileged)
+}
+
+#[cfg(windows)]
+pub use service::service_main;

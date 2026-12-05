@@ -2,6 +2,8 @@
 //! The connection logic is in the workspace's other crates: settings, SAML and the session in `fgipsec-core`, the
 //! strongSwan engine in `fgipsec-strongswan`, the system's plumbing in `fgipsec-platform-*`.
 //! On Linux the same binary is the privileged helper: `pkexec fgipsec --backend` (see `fgipsec-helper`).
+// Windows: a release build is a window program, without a console window behind it
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod form;
 mod glide;
@@ -37,8 +39,14 @@ fn launcher() -> Arc<dyn HelperLauncher> {
     Arc::new(fgipsec_platform_macos::launcher::Daemon)
 }
 
-/// Windows has no helper yet: the app starts, edits and saves connections, and says why it can't connect.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+/// The service behind its named pipe on Windows.
+#[cfg(windows)]
+fn launcher() -> Arc<dyn HelperLauncher> {
+    Arc::new(fgipsec_platform_windows::launcher::Service)
+}
+
+/// Any other system: the app starts, edits and saves connections, and says why it can't connect.
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn launcher() -> Arc<dyn HelperLauncher> {
     struct NotYet;
     impl HelperLauncher for NotYet {
@@ -46,8 +54,8 @@ fn launcher() -> Arc<dyn HelperLauncher> {
             Some(diag(
                 "error",
                 "this version can't connect on this system yet",
-                "only the Linux and macOS helpers are built so far",
-                "use the Linux or macOS version for now",
+                "there is no helper for this system",
+                "use the Linux, macOS or Windows version",
             ))
         }
         fn run(
@@ -760,8 +768,10 @@ fn main() -> eframe::Result<()> {
             println!("fgipsec {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         Some("--backend") => std::process::exit(fgipsec_helper::privileged_main()),
+        #[cfg(windows)]
+        Some("--service") => std::process::exit(fgipsec_helper::service_main()),
         #[cfg(target_os = "macos")]
         Some("--daemon") => std::process::exit(fgipsec_helper::daemon_main()),
         _ => {}

@@ -236,6 +236,8 @@ pub fn install_hint() -> String {
         if cfg!(target_os = "macos") {
             "reinstall the app, which brings its own strongSwan. From source: build it with \
              third_party/strongswan/build-macos.sh"
+        } else if cfg!(windows) {
+            "reinstall the app, which brings its own strongSwan in the folder \"strongswan\" next to the program"
         } else {
             "reinstall the fgipsec package, which brings its own strongSwan. From source: build it with \
              third_party/strongswan/build-linux.sh, or install your distribution's strongSwan 6 with charon-systemd"
