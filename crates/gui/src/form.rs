@@ -214,6 +214,9 @@ impl Look {
     }
 }
 
+/// Where the text of a one-line field sits in it, whatever the layout around the field.
+pub const TEXT_ALIGN: egui::Align2 = egui::Align2::LEFT_CENTER;
+
 /// A column as wide as there is room for.
 pub const WIDE: f32 = f32::INFINITY;
 
@@ -413,10 +416,14 @@ pub fn text_field<V>(
     parse: impl FnOnce(&str) -> Result<V, String>,
 ) -> egui::Response {
     let mut text = drafts.text(&key).map_or_else(|| show(value), str::to_owned);
+    // the text starts at the left in every field: by default egui places it as the layout around the field
+    // places things, so a field in a centred row had centred text
     let edit = if look.multiline {
-        egui::TextEdit::multiline(&mut text).desired_rows(3)
+        egui::TextEdit::multiline(&mut text)
+            .desired_rows(3)
+            .align(egui::Align2::LEFT_TOP)
     } else {
-        egui::TextEdit::singleline(&mut text)
+        egui::TextEdit::singleline(&mut text).align(TEXT_ALIGN)
     };
     // an id from the field, not from the layout: a warning or problem line appearing elsewhere mustn't make this a
     // new widget, which would take the focus away mid-typing

@@ -1245,6 +1245,7 @@ fn missing_note(ui: &mut Ui, missing: Option<&str>) {
 fn line_edit(ui: &mut Ui, text: &mut String, hint: &str, label: &str) -> egui::Response {
     let r = ui.add(
         egui::TextEdit::singleline(text)
+            .align(form::TEXT_ALIGN)
             .hint_text(hint)
             .margin(Margin::symmetric(10, 10))
             .desired_width(f32::INFINITY),
@@ -2035,6 +2036,7 @@ fn secret(
     let edit = egui::TextEdit::singleline(value)
         .id(id)
         .password(true)
+        .align(form::TEXT_ALIGN)
         .margin(Margin::symmetric(10, 10))
         .desired_width(width);
     let r = form::keep_selection_on_right_click(ui, id, |ui| ui.add(edit));
