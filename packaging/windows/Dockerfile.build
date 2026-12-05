@@ -1,0 +1,18 @@
+# Cross-build environment for the Windows (x64) binaries: llvm-mingw as C toolchain and linker, Rust with the
+# x86_64-pc-windows-gnullvm target. From the repository root:
+#
+#     docker build -f packaging/windows/Dockerfile.build -t fgipsec-win-build packaging/windows
+#     docker run --rm -v "$PWD":/src:ro -v fgipsec-win-target:/target -w /src fgipsec-win-build \
+#         cargo build --release --target x86_64-pc-windows-gnullvm -p fgipsec
+FROM mstorsjo/llvm-mingw:latest
+ARG RUST_VERSION=1.96.0
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl nasm cmake make >/dev/null \
+ && curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain ${RUST_VERSION} \
+      --target x86_64-pc-windows-gnullvm >/dev/null \
+ && rustc --version
+ENV CARGO_TARGET_DIR=/target \
+    CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang \
+    CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang \
+    CXX_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang++ \
+    AR_x86_64_pc_windows_gnullvm=llvm-ar

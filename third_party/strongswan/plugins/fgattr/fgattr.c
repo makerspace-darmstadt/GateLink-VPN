@@ -101,7 +101,12 @@ METHOD(attribute_handler_t, handle, bool,
 	}
 	line[len++] = '\n';
 	/* one write per line: lines from different threads don't mix */
+#ifdef WIN32
+	/* who may read the file is decided by the access list of its directory, which only the service can open */
+	fd = open(this->file, O_WRONLY | O_APPEND | O_CREAT | O_BINARY | O_NOINHERIT, 0600);
+#else
 	fd = open(this->file, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+#endif
 	if (fd < 0 || write(fd, line, len) != len)
 	{
 		DBG1(DBG_CFG, "fgattr: writing %s failed: %s", this->file, strerror(errno));
