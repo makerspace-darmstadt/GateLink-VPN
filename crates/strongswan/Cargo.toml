@@ -1,0 +1,23 @@
+[package]
+name = "fgipsec-strongswan"
+description = "strongSwan engine: VICI client and private charon lifecycle"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# exposes parser entry points to the fuzz targets
+fuzzing = []
+
+[dependencies]
+fgipsec-core.workspace = true
+serde.workspace = true
+serde_vici.workspace = true
+vec1.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[lints]
+workspace = true
