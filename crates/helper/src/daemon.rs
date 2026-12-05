@@ -4,6 +4,11 @@
 //! on Linux. If that child dies without tearing down, the daemon removes what it left: charon and its tunnel
 //! device, the routes that outlive the device. With no session and no caller for a while it exits; launchd starts
 //! it again on the next connection.
+//!
+//! Updates: the session process is always started from the program file as it is on disk, so after the app was
+//! replaced by a newer one, the app and the session speak the same version of the protocol. The daemon itself
+//! would still be the old program; it notices that its file changed and exits as soon as no session runs, and
+//! launchd starts the new one for the next connection.
 
 use fgipsec_core::protocol::BackendEvent;
 use fgipsec_platform_macos::{peer, route};
@@ -11,7 +16,7 @@ use fgipsec_strongswan::charon;
 use std::ffi::{c_char, c_int};
 use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,6 +31,21 @@ static SESSIONS: AtomicUsize = AtomicUsize::new(0);
 
 unsafe extern "C" {
     fn launch_activate_socket(name: *const c_char, fds: *mut *mut c_int, cnt: *mut usize) -> c_int;
+}
+
+/// What tells one program file from its replacement: device, inode, size and modification time.
+type FileId = (u64, u64, u64, i64);
+
+fn file_id(path: &std::path::Path) -> Option<FileId> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.dev(), m.ino(), m.size(), m.mtime()))
+}
+
+/// Whether the program this daemon runs from was replaced or removed since it started (`started`: its file
+/// then). A file that can't be read for a moment in the middle of an update counts as changed: the next start
+/// is launchd's business, and it waits for a connection.
+fn replaced(exe: &std::path::Path, started: Option<FileId>) -> bool {
+    started.is_some() && file_id(exe) != started
 }
 
 fn log(m: String) {
@@ -168,7 +188,10 @@ pub fn daemon_main() -> i32 {
         log(format!("listener: {e}"));
         return 1;
     }
+    let exe = std::env::current_exe().ok();
+    let started = exe.as_deref().and_then(file_id);
     let mut idle_since = Instant::now();
+    let mut ticks = 0u32;
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -188,7 +211,16 @@ pub fn daemon_main() -> i32 {
                     idle_since = Instant::now();
                 } else if on_demand && idle_since.elapsed() > IDLE {
                     return 0;
+                } else if on_demand && ticks.is_multiple_of(10) {
+                    // about every two seconds
+                    if let Some(exe) = &exe
+                        && replaced(exe, started)
+                    {
+                        log("the app was updated or removed: leaving, launchd starts the new helper".into());
+                        return 0;
+                    }
                 }
+                ticks = ticks.wrapping_add(1);
                 std::thread::sleep(Duration::from_millis(200));
             }
             Err(e) => {
@@ -196,5 +228,32 @@ pub fn daemon_main() -> i32 {
                 std::thread::sleep(Duration::from_secs(1));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_replaced_or_removed_program_file_is_noticed() {
+        let dir = std::env::temp_dir().join(format!("fgd{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("fgipsec");
+        std::fs::write(&exe, b"old").unwrap();
+        let started = file_id(&exe);
+        assert!(started.is_some());
+        assert!(!replaced(&exe, started), "unchanged");
+        // an update writes a new file and moves it into place: another inode
+        let new = dir.join("new");
+        std::fs::write(&new, b"newer").unwrap();
+        std::fs::rename(&new, &exe).unwrap();
+        assert!(replaced(&exe, started), "replaced");
+        let started = file_id(&exe);
+        std::fs::remove_file(&exe).unwrap();
+        assert!(replaced(&exe, started), "removed");
+        // without knowing our own file there is nothing to compare
+        assert!(!replaced(&exe, None));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
