@@ -8,4 +8,5 @@ pub mod dns;
 pub mod launcher;
 pub mod pipe;
 pub mod route;
+pub mod stats;
 pub mod tunnel;

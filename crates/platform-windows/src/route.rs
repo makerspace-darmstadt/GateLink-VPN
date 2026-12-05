@@ -31,6 +31,11 @@ pub const ADAPTER_GUID_TEXT: &str = "{F61B5E0C-5A7D-4C3A-9A1E-0C7E5D2B4A11}";
 pub struct Luid(NET_LUID_LH);
 
 impl Luid {
+    /// As the IP Helper API takes it.
+    pub(crate) fn raw(self) -> NET_LUID_LH {
+        self.0
+    }
+
     fn value(self) -> u64 {
         // SAFETY: every bit pattern of the union is a valid u64
         unsafe { self.0.Value }

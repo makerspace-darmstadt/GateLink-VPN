@@ -8,4 +8,5 @@ pub mod launcher;
 pub mod peer;
 pub mod route;
 pub mod service;
+pub mod stats;
 pub mod tunnel;

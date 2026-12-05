@@ -684,15 +684,35 @@ impl App {
             let Some(ifn) = &self.info.ifname else {
                 return;
             };
-            let rd = |f: &str| {
-                std::fs::read_to_string(format!("/sys/class/net/{ifn}/statistics/{f}"))
-                    .ok()
-                    .and_then(|s| s.trim().parse().ok())
-                    .unwrap_or(0)
-            };
-            self.stats = (rd("rx_bytes"), rd("tx_bytes"));
+            // an interface that is gone for a moment keeps the last numbers
+            if let Some(now) = interface_bytes(ifn) {
+                self.stats = now;
+            }
             self.stats_at = Some(Instant::now());
         }
+    }
+}
+
+/// Bytes received and sent on the tunnel's interface so far.
+fn interface_bytes(ifname: &IfName) -> Option<(u64, u64)> {
+    #[cfg(target_os = "linux")]
+    {
+        fgipsec_platform_linux::stats::bytes(&ifname.to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        fgipsec_platform_macos::stats::bytes(&ifname.to_string())
+    }
+    // one adapter with a fixed identity, whatever the connection calls it
+    #[cfg(windows)]
+    {
+        let _ = ifname;
+        fgipsec_platform_windows::stats::bytes()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = ifname;
+        None
     }
 }
 

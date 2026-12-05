@@ -6,5 +6,6 @@ pub mod launcher;
 pub mod netlink;
 pub mod privdrop;
 pub mod resolved;
+pub mod stats;
 pub mod systemd;
 pub mod tunnel;
