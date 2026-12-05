@@ -47,24 +47,65 @@ impl HelperLauncher for Daemon {
         send: Sink,
     ) -> Result<(), String> {
         let socket = Path::new(peer::SOCKET);
-        if !socket.exists() {
-            helper_ready(socket)?;
-        }
-        run_at(socket, true, req, control, cancel, send)
+        let stream = match UnixStream::connect(socket) {
+            Ok(s) => s,
+            // no socket: the helper isn't registered. A socket nobody listens on: it was registered once and
+            // isn't any more (after "Remove from this Mac", the file stays until the next restart).
+            Err(e) if unregistered(&e) => {
+                helper_ready()?;
+                connect_soon(socket)?
+            }
+            Err(e) => return Err(unreachable_helper(&e)),
+        };
+        run_on(stream, true, req, control, cancel, send)
     }
 }
 
-/// The helper's socket is missing: register the helper from the app bundle and say what the user has to do.
-fn helper_ready(socket: &Path) -> Result<(), String> {
-    match service::ensure() {
-        State::Enabled => {
-            // launchd creates the socket right after the registration
-            let t0 = std::time::Instant::now();
-            while !socket.exists() && t0.elapsed() < std::time::Duration::from_secs(3) {
+/// Register the helper when the app starts, so macOS asks the user to allow it then and not in the middle of
+/// the first connection. Does nothing in a copy that isn't the app bundle. Whether it is allowed is looked at
+/// when connecting.
+pub fn register_early() {
+    if service::bundled() {
+        let _ = service::ensure();
+    }
+}
+
+/// The helper's socket is missing or nobody listens on it.
+fn unregistered(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+    )
+}
+
+fn unreachable_helper(e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => not_installed(),
+        _ => format!("cannot reach the VPN helper: {e}"),
+    }
+}
+
+/// Connect to the helper right after its registration: launchd needs a moment to listen on the socket.
+fn connect_soon(socket: &Path) -> Result<UnixStream, String> {
+    let t0 = std::time::Instant::now();
+    loop {
+        match UnixStream::connect(socket) {
+            Ok(s) => return Ok(s),
+            Err(e) if unregistered(&e) && t0.elapsed() < std::time::Duration::from_secs(3) => {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            Ok(())
+            Err(e) => return Err(unreachable_helper(&e)),
         }
+    }
+}
+
+/// The helper can't be reached: register it from the app bundle and say what the user has to do.
+fn helper_ready() -> Result<(), String> {
+    if !service::bundled() {
+        return Err(not_installed());
+    }
+    match service::ensure() {
+        State::Enabled => Ok(()),
         State::NeedsApproval => {
             service::open_settings();
             Err(fgipsec_core::diag(
@@ -84,7 +125,8 @@ fn helper_ready(socket: &Path) -> Result<(), String> {
     }
 }
 
-/// `Daemon::run` on the socket at `path`. `check`: insist that root listens there (always, outside tests).
+/// `Daemon::run` on the socket at `path`, without registering anything. `check`: insist that root listens there.
+#[cfg(test)]
 fn run_at(
     path: &Path,
     check: bool,
@@ -93,10 +135,19 @@ fn run_at(
     cancel: &AtomicBool,
     send: Sink,
 ) -> Result<(), String> {
-    let mut stream = UnixStream::connect(path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => not_installed(),
-        _ => format!("cannot reach the VPN helper: {e}"),
-    })?;
+    let stream = UnixStream::connect(path).map_err(|e| unreachable_helper(&e))?;
+    run_on(stream, check, req, control, cancel, send)
+}
+
+/// One session on a connection to the helper.
+fn run_on(
+    mut stream: UnixStream,
+    check: bool,
+    req: &BackendRequest,
+    control: &Control,
+    cancel: &AtomicBool,
+    send: Sink,
+) -> Result<(), String> {
     if check {
         peer::check_daemon(stream.as_raw_fd())?;
     }
@@ -173,6 +224,27 @@ mod tests {
             events[1].contains("hello") && events[2].contains("disconnected"),
             "{events:?}"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// After the helper was unregistered its socket file stays, with nobody listening: that must lead to a
+    /// new registration, like a missing socket, and not to a plain "connection refused".
+    #[test]
+    fn a_socket_nobody_listens_on_counts_as_unregistered() {
+        let dir = std::env::temp_dir().join(format!("fgu{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s");
+        drop(UnixListener::bind(&path).unwrap());
+        assert!(path.exists());
+        let e = UnixStream::connect(&path).unwrap_err();
+        assert!(unregistered(&e), "{e}");
+        let e = UnixStream::connect(dir.join("none")).unwrap_err();
+        assert!(unregistered(&e), "{e}");
+        assert!(!unregistered(&std::io::Error::from(
+            std::io::ErrorKind::PermissionDenied
+        )));
+        // in a copy that isn't the app bundle there is nothing to register
+        assert!(helper_ready().unwrap_err().contains("isn't installed"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

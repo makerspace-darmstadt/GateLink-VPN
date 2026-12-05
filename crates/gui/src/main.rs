@@ -742,6 +742,17 @@ impl eframe::App for App {
     }
 }
 
+/// The window's icon. On macOS the Dock shows the app bundle's own icon (drawn on the macOS icon grid); an
+/// empty icon tells eframe to leave that alone.
+fn window_icon() -> egui::IconData {
+    if cfg!(target_os = "macos") {
+        egui::IconData::default()
+    } else {
+        eframe::icon_data::from_png_bytes(include_bytes!("../assets/fgipsec-256.png"))
+            .expect("valid icon png")
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -755,6 +766,9 @@ fn main() -> eframe::Result<()> {
         Some("--daemon") => std::process::exit(fgipsec_helper::daemon_main()),
         _ => {}
     }
+    // the helper's registration: macOS asks the user to allow it now, not in the middle of the first connection
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(fgipsec_platform_macos::launcher::register_early);
     // RUST_LOG=info/debug shows renderer / windowing backend diagnostics (eframe, egui_glow, winit, glutin)
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let opts = eframe::NativeOptions {
@@ -762,10 +776,7 @@ fn main() -> eframe::Result<()> {
             .with_title("FG IPsec Client")
             .with_app_id("fgipsec")
             // X11 shows this; Wayland takes the icon from the installed fgipsec.desktop (matched by app id)
-            .with_icon(
-                eframe::icon_data::from_png_bytes(include_bytes!("../assets/fgipsec-256.png"))
-                    .expect("valid icon png"),
-            )
+            .with_icon(window_icon())
             .with_inner_size([1000.0, 760.0])
             .with_min_inner_size([760.0, 520.0]),
         ..Default::default()
