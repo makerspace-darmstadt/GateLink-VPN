@@ -68,4 +68,10 @@ edit(d + "stream_service_unix.c", [
     ("\tumask(old);\n\t/* Only attempt", "#ifndef WIN32\n\tumask(old);\n\t/* Only attempt"),
     ("\tif (listen(fd, backlog) < 0)", "#endif /* the directory's access list decides on Windows */\n\tif (listen(fd, backlog) < 0)"),
 ])
+# 5. charon-svc loads every plugin that was built; like charon, take the list from `<name>.load`, so ours
+#    (fgattr, socket-tcpencap, both linked into libcharon) can be named and the unused ones left out
+edit("src/charon-svc/charon-svc.c", [
+    ("if (charon->initialize(charon, PLUGINS))",
+     "if (charon->initialize(charon,\n\t\t\t\t\t\tlib->settings->get_str(lib->settings, \"%s.load\", PLUGINS, lib->ns)))"),
+])
 print("Windows changes applied")
