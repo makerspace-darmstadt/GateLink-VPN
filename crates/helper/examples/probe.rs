@@ -1,6 +1,7 @@
 //! Lab check for the engine and the tunnel device without pkexec, systemd and the GUI around them: start charon,
 //! negotiate with a real gateway, print what it assigned, optionally bring the tunnel up and ping through it,
-//! disconnect. Linux and macOS, as root (it uses /run/fgipsec, on macOS /var/run/fgipsec).
+//! disconnect. Linux and macOS, as root (it uses /run/fgipsec, on macOS /var/run/fgipsec); Windows, as
+//! administrator (C:\ProgramData\fgipsec\run).
 //!
 //!   probe <charon binary>
 //!
@@ -17,9 +18,10 @@
 //!   PING_TARGET                               set up the tunnel device and ping this address through it
 //!   HOLD (seconds)                            keep the tunnel up that long after the pings
 //!   DNS_DOMAINS ("a.example,b.example")       macOS: set up the VPN's DNS servers for these domains (with
-//!                                             ROUTES=full for every name) and print the system's resolvers
+//!                                             ROUTES=full for every name) and print the system's resolvers;
+//!                                             Windows: the same as a DNS policy rule, and print the policy
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 fn main() {
     if let Err(e) = probe::run() {
         eprintln!("{e}");
@@ -27,13 +29,13 @@ fn main() {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn main() {
     eprintln!("probe runs on Linux and macOS only");
     std::process::exit(2);
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod probe {
     use fgipsec_core::engine::{Engine, Established, TunnelDevice, TunnelOpts};
     use fgipsec_core::net::{DhGroup, Host, IfName, Kem, Mtu, Port, Secret, Transport};
@@ -42,6 +44,8 @@ mod probe {
     use fgipsec_platform_linux::tunnel::Tunnel;
     #[cfg(target_os = "macos")]
     use fgipsec_platform_macos::tunnel::Tunnel;
+    #[cfg(windows)]
+    use fgipsec_platform_windows::tunnel::Tunnel;
     use fgipsec_strongswan::StrongswanEngine;
     use fgipsec_strongswan::charon::{self, ConnParams};
     use std::time::Duration;
@@ -132,7 +136,8 @@ mod probe {
             kems,
             esp_proposals: Vec1::new(proposal),
             pfs: var("PFS").is_none_or(|v| v != "0"),
-            ipv6: var("IPV6").is_none_or(|v| v != "0"),
+            // the Wintun device takes no IPv6 address yet
+            ipv6: !cfg!(windows) && var("IPV6").is_none_or(|v| v != "0"),
             local_id: None,
             auth: ClientAuth::Eap {
                 identity: EapIdentity::User(need("EAP_ID")?.parse()?),
@@ -145,7 +150,7 @@ mod probe {
 
     /// DNS_DOMAINS set, or everything through the tunnel: the cases in which the VPN's DNS servers get used.
     fn wants_dns() -> bool {
-        cfg!(target_os = "macos")
+        cfg!(any(target_os = "macos", windows))
             && (var("DNS_DOMAINS").is_some() || var("ROUTES").as_deref() == Some("full"))
     }
 
@@ -153,7 +158,10 @@ mod probe {
     fn ping(size: &str, target: &str) -> std::process::Command {
         let v6 = target.contains(':');
         let mut c;
-        if cfg!(target_os = "macos") {
+        if cfg!(windows) {
+            c = std::process::Command::new("ping");
+            c.args(["-n", "3", "-w", "2000", "-l", size]);
+        } else if cfg!(target_os = "macos") {
             // macOS: a program of its own for IPv6, and no per-answer timeout there
             c = std::process::Command::new(if v6 { "/sbin/ping6" } else { "/sbin/ping" });
             c.args(["-c", "3", "-s", size]);
@@ -199,6 +207,11 @@ mod probe {
             let _ = transport;
             Tunnel::attach(&opts.ifname, &log)?
         };
+        #[cfg(windows)]
+        let mut tun = {
+            let _ = transport;
+            Tunnel::attach(&log)?
+        };
         let result = tun.configure(est, &opts, &log).and_then(|()| {
             println!(
                 "TUNNEL {} routes={:?} routes6={:?}",
@@ -226,6 +239,16 @@ mod probe {
                 // the resolver list up to the scoped section: where our entry shows
                 let shown = text.split("DNS configuration (for scoped").next();
                 println!("RESOLVERS\n{}", shown.unwrap_or_default().trim_end());
+            }
+            if wants_dns() && cfg!(windows) {
+                let out = std::process::Command::new("netsh")
+                    .args(["namespace", "show", "effectivepolicy"])
+                    .output()
+                    .map_err(|e| format!("netsh: {e}"))?;
+                println!(
+                    "RESOLVERS\n{}",
+                    String::from_utf8_lossy(&out.stdout).trim_end()
+                );
             }
             for (size, target) in pings {
                 let ok = ping(size, target)
@@ -273,6 +296,15 @@ mod probe {
             println!("CLEANUP stale charon={stale} routes={routes}");
             lock
         };
+        #[cfg(windows)]
+        let _lock = {
+            let lock = charon::lock()?;
+            let stale = fgipsec_strongswan::charon::kill_stale();
+            let routes = fgipsec_platform_windows::route::purge();
+            let dns = fgipsec_platform_windows::dns::remove();
+            println!("CLEANUP stale charon={stale} routes={routes} dns rule={dns}");
+            lock
+        };
         let conf = charon::write_config(&charon::config_for(
             &binary,
             20,
@@ -282,7 +314,7 @@ mod probe {
         ))?;
         let mut engine =
             StrongswanEngine::start(&binary, &conf, params, false, |l| eprintln!("{l}"))?;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let ifname: IfName = engine.tun_name(Duration::from_secs(5))?;
         let mut result = engine.connect(&|l| eprintln!("{l}"));
         if let Ok(est) = &result {

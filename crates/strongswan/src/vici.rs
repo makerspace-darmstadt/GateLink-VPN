@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
@@ -217,21 +218,35 @@ impl Status {
 #[derive(Serialize, Deserialize, Default)]
 pub struct Empty {}
 
+/// charon's control socket: a unix socket, on Windows too (AF_UNIX, our change to strongSwan's Windows build).
+#[cfg(unix)]
+type Stream = UnixStream;
+#[cfg(windows)]
+type Stream = socket2::Socket;
+
 pub struct Vici {
-    stream: UnixStream,
+    stream: Stream,
 }
 
 impl Vici {
     pub fn connect(path: &Path) -> Result<Self, String> {
-        let stream = UnixStream::connect(path)
-            .map_err(|e| format!("cannot connect to charon at {}: {e}", path.display()))?;
+        #[cfg(unix)]
+        let stream = UnixStream::connect(path);
+        #[cfg(windows)]
+        let stream = socket2::SockAddr::unix(path).and_then(|addr| {
+            let s = socket2::Socket::new(socket2::Domain::UNIX, socket2::Type::STREAM, None)?;
+            s.connect(&addr)?;
+            Ok(s)
+        });
+        let stream =
+            stream.map_err(|e| format!("cannot connect to charon at {}: {e}", path.display()))?;
         Ok(Self { stream })
     }
 
     /// A client on an already connected stream: the tests and fuzz targets put a fake charon on the other end.
     #[cfg(any(test, feature = "fuzzing"))]
     #[allow(dead_code)] // the app itself only connects to a socket path
-    pub fn from_stream(stream: UnixStream) -> Self {
+    pub fn from_stream(stream: Stream) -> Self {
         Self { stream }
     }
 
@@ -245,7 +260,8 @@ impl Vici {
         match self.stream.set_read_timeout(timeout) {
             // macOS refuses socket options once the peer has closed; the read that follows returns what is left,
             // then the end of the stream
-            Err(e) if cfg!(target_os = "macos") && e.raw_os_error() == Some(libc::EINVAL) => Ok(()),
+            #[cfg(target_os = "macos")]
+            Err(e) if e.raw_os_error() == Some(libc::EINVAL) => Ok(()),
             r => r.map_err(|e| e.to_string()),
         }
     }
@@ -437,6 +453,7 @@ mod tests {
 
     /// A fake charon on the other end of a socket pair: answers `initiate`, forwards one event first.
     #[test]
+    #[cfg(unix)]
     fn request_collects_events_then_returns_the_response() {
         let (a, mut b) = UnixStream::pair().unwrap();
         let server = std::thread::spawn(move || {
@@ -476,6 +493,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn closed_socket_is_an_error_and_silence_is_none() {
         let (a, b) = UnixStream::pair().unwrap();
         let mut v = Vici::from_stream(a);

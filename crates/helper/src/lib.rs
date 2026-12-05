@@ -17,6 +17,8 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod session;
+#[cfg(windows)]
+pub mod windows;
 
 /// Entry point for `fgipsec --backend`, run as root (Linux: via pkexec).
 #[cfg(target_os = "linux")]

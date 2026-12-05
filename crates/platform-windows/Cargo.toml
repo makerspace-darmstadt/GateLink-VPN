@@ -1,0 +1,21 @@
+[package]
+name = "fgipsec-platform-windows"
+description = "Windows: routes and DNS (NRPT) on the Wintun adapter strongSwan does ESP on"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+fgipsec-core.workspace = true
+fgipsec-strongswan.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_Registry",
+] }
+
+[lints]
+workspace = true

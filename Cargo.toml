@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/strongswan", "crates/platform-linux", "crates/platform-macos", "crates/helper", "crates/gui"]
+members = ["crates/core", "crates/strongswan", "crates/platform-linux", "crates/platform-macos", "crates/platform-windows", "crates/helper", "crates/gui"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,12 +14,15 @@ fgipsec-core = { path = "crates/core" }
 fgipsec-strongswan = { path = "crates/strongswan" }
 fgipsec-platform-linux = { path = "crates/platform-linux" }
 fgipsec-platform-macos = { path = "crates/platform-macos" }
+fgipsec-platform-windows = { path = "crates/platform-windows" }
 fgipsec-helper = { path = "crates/helper" }
 libc = "0.2.190"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 serde_vici = "0.1"
+socket2 = "0.6"
 vec1 = { version = "1.12", features = ["serde"] }
+windows-sys = "0.61"
 
 [workspace.lints.clippy]
 # the backend runs as root: every unsafe block says why it is sound

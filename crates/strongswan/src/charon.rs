@@ -3,7 +3,9 @@
 //! device), and a plugin allowlist. Secrets never go into the config file; they're loaded over VICI.
 //!
 //! Linux: the kernel does ESP (`kernel-netlink`, our xfrm interface) unless the transport is TCP. macOS: charon
-//! always does ESP itself on a utun device (`kernel-libipsec`), as on Linux with TCP.
+//! always does ESP itself on a utun device (`kernel-libipsec`), as on Linux with TCP. Windows: the same on a
+//! Wintun adapter; there charon also puts the virtual address on the adapter (our change to `kernel-iph`), and
+//! the run directory is `C:\ProgramData\fgipsec\run`, open to the system and administrators only.
 
 use crate::vici::{Cmd, Empty, EventName, Status, Vici};
 use fgipsec_core::engine::{Established, Established6, IF_ID};
@@ -17,6 +19,7 @@ use fgipsec_core::protocol::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 #[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
@@ -30,6 +33,9 @@ pub const RUN_DIR: &str = "/run/fgipsec";
 /// Short on purpose: macOS limits unix socket paths to 103 bytes.
 #[cfg(target_os = "macos")]
 pub const RUN_DIR: &str = "/var/run/fgipsec";
+/// With forward slashes: strongSwan's configuration and the socket address take them, and so does Windows.
+#[cfg(windows)]
+pub const RUN_DIR: &str = "C:/ProgramData/fgipsec/run";
 
 /// Where the `fgattr` plugin writes what the gateway pushed (`attrs`).
 pub fn attrs_path() -> PathBuf {
@@ -47,22 +53,33 @@ pub const CHARON_PATHS: &[&str] = &[
 /// is the prefix it is built for (third_party/strongswan/build-macos.sh).
 #[cfg(target_os = "macos")]
 pub const CHARON_PATHS: &[&str] = &["/opt/fgipsec/libexec/ipsec/charon"];
+/// Windows has no development install: charon is next to the program, in `strongswan\`.
+#[cfg(windows)]
+pub const CHARON_PATHS: &[&str] = &[];
 /// The plugin for addresses and routes of the system, and on Linux for ESP in the kernel.
 #[cfg(target_os = "linux")]
 const KERNEL: &str = "kernel-netlink";
 #[cfg(target_os = "macos")]
 const KERNEL: &str = "kernel-pfroute";
+#[cfg(windows)]
+const KERNEL: &str = "kernel-iph";
+/// The plugin with the UDP sockets.
+#[cfg(not(windows))]
+const SOCKET: &str = "socket-default";
+#[cfg(windows)]
+const SOCKET: &str = "socket-win";
 /// charon's own ESP on a TUN device.
 const USERSPACE_ESP: &str = "kernel-libipsec";
 
 /// Whether charon does ESP itself: always on macOS, on Linux only for TCP, where ESP has to pass through charon's
 /// socket.
 pub fn userspace_esp(transport: Transport) -> bool {
-    cfg!(target_os = "macos") || transport == Transport::Tcp
+    cfg!(any(target_os = "macos", windows)) || transport == Transport::Tcp
 }
 /// Plugins we load (plus `resolve` when VPN DNS is wanted); `stats` confirms they loaded. One that an installation
 /// doesn't have is skipped by charon with a log line.
-pub const PLUGINS: [&str; 18] = [
+#[cfg(not(windows))]
+pub const PLUGINS: &[&str] = &[
     "random",
     "nonce",
     "openssl",
@@ -75,7 +92,32 @@ pub const PLUGINS: [&str; 18] = [
     "pubkey",
     "constraints",
     KERNEL,
-    "socket-default",
+    SOCKET,
+    "vici",
+    "eap-identity",
+    "eap-mschapv2",
+    "eap-gtc",
+    "eap-md5",
+];
+/// The Windows build: no `random` (OpenSSL supplies random numbers there), and strongSwan's own `md4` and
+/// `des` for EAP-MSCHAPv2 instead of OpenSSL's legacy module. They come before `openssl`, which offers both
+/// algorithms too and then fails to supply them.
+#[cfg(windows)]
+pub const PLUGINS: &[&str] = &[
+    "nonce",
+    "md4",
+    "des",
+    "openssl",
+    "ml",
+    "kdf",
+    "pem",
+    "pkcs1",
+    "pkcs8",
+    "x509",
+    "pubkey",
+    "constraints",
+    KERNEL,
+    SOCKET,
     "vici",
     "eap-identity",
     "eap-mschapv2",
@@ -83,9 +125,11 @@ pub const PLUGINS: [&str; 18] = [
     "eap-md5",
 ];
 /// Plugins without which a FortiGate SSO connection can't work.
-const REQUIRED: [&str; 5] = ["openssl", KERNEL, "socket-default", "vici", "eap-mschapv2"];
+const REQUIRED: [&str; 5] = ["openssl", KERNEL, SOCKET, "vici", "eap-mschapv2"];
 /// Our socket plugin for IKE and ESP in one TCP stream (third_party/strongswan/plugins/socket-tcpencap).
 pub const TCP_SOCKET: &str = "socket-tcpencap";
+/// The Wintun adapter's name on Windows (third_party/strongswan/windows/tun_device_wintun.c creates it).
+pub const WINTUN_NAME: &str = "fgipsec";
 pub const CONN: &str = "fgipsec";
 /// The child SA for IPv6. FortiOS has one address family per Phase 2, so IPv6 gets a child SA of its own.
 pub const CHILD6: &str = "fgipsec6";
@@ -142,6 +186,19 @@ pub fn charon_binary() -> Option<&'static str> {
         .as_deref()
 }
 
+/// charon next to this program: `<program's folder>\strongswan\charon-svc.exe`.
+#[cfg(windows)]
+pub fn charon_binary() -> Option<&'static str> {
+    static FOUND: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let exe = std::env::current_exe().ok()?;
+            let p = exe.parent()?.join("strongswan").join("charon-svc.exe");
+            p.is_file().then(|| p.to_str().map(str::to_owned))?
+        })
+        .as_deref()
+}
+
 /// The `plugin_dir` line for a charon that may have been moved from the place it was built for (the app
 /// bundle): its plugins are next to it, `libexec/ipsec/charon` → `lib/ipsec/plugins`. The setting is our patch.
 /// Empty on Linux, where charon is where it was built for, and for a path that can't be written as a value.
@@ -162,6 +219,10 @@ fn plugin_dir_line(binary: &str) -> String {
 /// The TUN device named in a line of charon's log, if it is the line that reports creating one. macOS numbers
 /// utun devices itself, so this is how the helper learns which one is charon's.
 pub fn created_tun(line: &str) -> Option<IfName> {
+    // Windows: our Wintun device. charon knows it by its fixed GUID; the name people see is always the same.
+    if line.contains("created Wintun adapter ") {
+        return WINTUN_NAME.parse().ok();
+    }
     let (_, name) = line.split_once("created TUN device: ")?;
     name.trim().parse().ok()
 }
@@ -189,7 +250,14 @@ fn conf_path() -> PathBuf {
     Path::new(RUN_DIR).join("strongswan.conf")
 }
 
+/// Create the run directory for the system and administrators only.
+#[cfg(windows)]
+fn make_run_dir() -> Result<(), String> {
+    crate::winsys::private_dir(Path::new(RUN_DIR))
+}
+
 /// Create /run/fgipsec (0700, root only).
+#[cfg(unix)]
 fn make_run_dir() -> Result<(), String> {
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -205,6 +273,26 @@ pub fn lock() -> Result<std::fs::File, String> {
     lock_at(&Path::new(RUN_DIR).join("lock"))
 }
 
+/// Windows: the file is opened without sharing, so a second open fails while the first is held.
+#[cfg(windows)]
+fn lock_at(path: &Path) -> Result<std::fs::File, String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARING_VIOLATION: i32 = 32;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .share_mode(0)
+        .open(path)
+        .map_err(|e| match e.raw_os_error() {
+            Some(SHARING_VIOLATION) => {
+                "a VPN session is already running; disconnect it first".to_string()
+            }
+            _ => format!("{}: {e}", path.display()),
+        })
+}
+
+#[cfg(unix)]
 fn lock_at(path: &Path) -> Result<std::fs::File, String> {
     use std::os::fd::AsRawFd;
     let f = std::fs::OpenOptions::new()
@@ -270,21 +358,25 @@ pub fn config_for(
     transport: Transport,
 ) -> String {
     let run = RUN_DIR;
+    // strongSwan reads the section named like the program, without ".exe"
     let section = Path::new(binary)
         .file_name()
         .and_then(|n| n.to_str())
+        .map(|n| n.strip_suffix(".exe").unwrap_or(n))
         .unwrap_or("charon-systemd");
+    // Windows: charon puts the virtual address on its Wintun adapter itself
+    let install_vip = if cfg!(windows) { "yes" } else { "no" };
     let level = if verbose { 2 } else { 1 };
     let mut plugins = PLUGINS
         .iter()
         .flat_map(|p| match (*p, transport) {
             (KERNEL, t) if userspace_esp(t) => vec![USERSPACE_ESP, KERNEL],
-            ("socket-default", Transport::Tcp) => vec![TCP_SOCKET],
+            (SOCKET, Transport::Tcp) => vec![TCP_SOCKET],
             (p, _) => vec![p],
         })
         .collect::<Vec<_>>()
         .join(" ");
-    let fgattr_dns = if cfg!(target_os = "macos") && dns_name.is_some() {
+    let fgattr_dns = if cfg!(any(target_os = "macos", windows)) && dns_name.is_some() {
         "\n            dns = yes"
     } else {
         ""
@@ -306,7 +398,7 @@ pub fn config_for(
     port = 0
     port_nat_t = 0
     install_routes = no
-    install_virtual_ip = no
+    install_virtual_ip = {install_vip}
     keep_alive = {keepalive_s}s
     retransmit_tries = 3
     filelog {{
@@ -345,11 +437,11 @@ pub fn write_config(contents: &str) -> Result<PathBuf, String> {
     make_run_dir()?;
     let path = conf_path();
     use std::io::Write;
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    o.mode(0o600);
+    let mut f = o
         .open(&path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     f.write_all(contents.as_bytes())
@@ -361,6 +453,7 @@ pub fn write_config(contents: &str) -> Result<PathBuf, String> {
 /// `libexec/ipsec/charon` → `lib/ipsec/ossl-modules`). EAP-MSCHAPv2 needs MD4 from the "legacy" module; without
 /// this, OpenSSL looks for it where it was built for, which another Mac doesn't have and a signed app may not
 /// load from.
+#[cfg(unix)]
 fn openssl_modules(binary: &str) -> Option<PathBuf> {
     let dir = Path::new(binary)
         .parent()?
@@ -370,9 +463,82 @@ fn openssl_modules(binary: &str) -> Option<PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
+/// Variables naming the system's directories, handed on to charon on Windows.
+#[cfg(windows)]
+const WINDOWS_DIRS: [&str; 7] = [
+    "SystemDrive",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+    "CommonProgramFiles",
+    "CommonProgramFiles(x86)",
+];
+
 /// Start charon with `conf`. On Linux it gets SIGTERM when this thread exits (PR_SET_PDEATHSIG), so call this from
 /// the main thread; macOS has nothing like it, there a charon that outlives the helper is stopped by `kill_stale`
 /// at the next start. stderr (its log) is piped for the caller to forward.
+#[cfg(windows)]
+pub fn spawn(binary: &str, conf: &Path) -> Result<Child, String> {
+    // Windows programs need a few variables of the system (Winsock doesn't start without SystemRoot); the DLLs
+    // are found next to charon, wintun.dll too
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let mut path = std::ffi::OsString::new();
+    if let Some(dir) = Path::new(binary).parent() {
+        path.push(dir);
+        path.push(";");
+    }
+    path.push(Path::new(&root).join("System32"));
+    let mut cmd = Command::new(binary);
+    cmd.env_clear()
+        .env("STRONGSWAN_CONF", conf)
+        .env("SystemRoot", &root)
+        .env("PATH", path)
+        .env("windir", &root)
+        .env("TEMP", Path::new(&root).join("Temp"))
+        .env("TMP", Path::new(&root).join("Temp"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    // The first start on a PC installs the Wintun driver from wintun.dll; Windows' driver installation fails
+    // ("environment variable not found") without the system's directories.
+    for name in WINDOWS_DIRS {
+        if let Some(v) = std::env::var_os(name) {
+            cmd.env(name, v);
+        }
+    }
+    if let Some(dir) = Path::new(binary).parent() {
+        cmd.current_dir(dir);
+    }
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("cannot start {binary}: {e}"))?;
+    // charon ends with this process, however this process ends
+    if let Err(e) = crate::winsys::end_with_us(&child) {
+        let mut child = child;
+        let _ = child.kill();
+        return Err(format!("cannot tie {binary} to the helper: {e}"));
+    }
+    Ok(child)
+}
+
+/// Stop charon. Windows has no SIGTERM, and a service has no console to send Ctrl+C through: the SA was ended
+/// over VICI before this is called, and when the process is gone Wintun removes the adapter with its address and
+/// routes.
+#[cfg(windows)]
+pub fn stop(child: &mut Child, _grace: Duration) -> Option<std::process::ExitStatus> {
+    let _ = child.kill();
+    child.wait().ok()
+}
+
+/// Stop a charon left behind: every process that runs our charon's program file. The job charon is started in
+/// ends it with the helper, so this finds one only if that failed. Returns how many were stopped.
+#[cfg(windows)]
+pub fn kill_stale() -> usize {
+    charon_binary().map_or(0, |b| crate::winsys::kill_running(Path::new(b)))
+}
+
+#[cfg(unix)]
 pub fn spawn(binary: &str, conf: &Path) -> Result<Child, String> {
     let mut cmd = Command::new(binary);
     cmd.env_clear()
@@ -400,6 +566,7 @@ pub fn spawn(binary: &str, conf: &Path) -> Result<Child, String> {
 
 /// Stop charon cleanly: SIGTERM (it then removes its SAs and policies), wait up to `grace`, SIGKILL as a last
 /// resort. Returns its exit status if it could be collected.
+#[cfg(unix)]
 pub fn stop(child: &mut Child, grace: Duration) -> Option<std::process::ExitStatus> {
     // SAFETY: kill(2) on our own child's pid
     unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
@@ -479,7 +646,7 @@ pub fn check_plugins_for(v: &mut Vici, dns: bool, transport: Transport) -> Resul
     }
     let needed = REQUIRED
         .into_iter()
-        .filter(|p| !(tcp && *p == "socket-default"))
+        .filter(|p| !(tcp && *p == SOCKET))
         .chain(userspace_esp(transport).then_some(USERSPACE_ESP))
         .chain((dns && cfg!(target_os = "linux")).then_some("resolve"));
     let missing: Vec<&str> = needed.filter(|p| !loaded(p)).collect();
@@ -1134,6 +1301,7 @@ fn gone(pid: i32) -> bool {
 }
 
 /// SIGTERM `pid` and wait until it has exited. False if it couldn't be signalled.
+#[cfg(unix)]
 fn sigterm_and_wait(pid: i32, grace: Duration) -> bool {
     // SAFETY: plain kill(2)
     if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
@@ -1146,7 +1314,7 @@ fn sigterm_and_wait(pid: i32, grace: Duration) -> bool {
     true
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -1619,6 +1787,11 @@ mod tests {
             Some("utun11".into())
         );
         assert_eq!(created_tun("00[LIB] created TUN device: ../x"), None);
+        assert_eq!(
+            created_tun("00[LIB] created Wintun adapter {F61B5E0C-5A7D-4C3A-9A1E-0C7E5D2B4A11}")
+                .map(|n| n.to_string()),
+            Some("fgipsec".into())
+        );
         assert_eq!(created_tun("15[KNL] interface utun11 appeared"), None);
     }
 
