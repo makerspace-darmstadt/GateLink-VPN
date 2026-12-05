@@ -10,6 +10,8 @@
 set -eu
 ROOT=$(pwd)
 [ -f "$ROOT/packaging/macos/build-engine.sh" ] || { echo "run from the repository root" >&2; exit 1; }
+# what the engine is built from; bundle.sh refuses an engine built from other sources (see engine-sources.sh)
+SOURCES=$(sh packaging/macos/engine-sources.sh)
 for arch in ${ARCHS:-arm64 x86_64}; do
     echo "== OpenSSL ($arch)"
     ARCH=$arch sh third_party/openssl/build-macos.sh
@@ -17,4 +19,5 @@ for arch in ${ARCHS:-arm64 x86_64}; do
     stage=$ROOT/target/strongswan-macos/stage-$arch
     rm -rf "$stage"
     ARCH=$arch DESTDIR=$stage sh third_party/strongswan/build-macos.sh /opt/fgipsec | tail -1
+    echo "$SOURCES" > "$stage/sources.sha256"
 done

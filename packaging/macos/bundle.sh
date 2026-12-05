@@ -34,8 +34,12 @@ rust_target() { case "$1" in arm64) echo aarch64-apple-darwin ;; *) echo "$1-app
 PREFIX_LIB=/opt/fgipsec/lib/ipsec
 APP="$ROOT/dist/$NAME.app"
 IDENTITY=${IDENTITY:-}
+SOURCES=$(sh packaging/macos/engine-sources.sh)
 for a in $ARCHS; do
     [ -x "$(stage "$a")/libexec/ipsec/charon" ] || { echo "no strongSwan for $a: sh packaging/macos/build-engine.sh" >&2; exit 1; }
+    # built from the patches and plugins as they are now, not from older ones
+    [ "$(cat "$ROOT/target/strongswan-macos/stage-$a/sources.sha256" 2>/dev/null)" = "$SOURCES" ] || {
+        echo "the strongSwan for $a was built from other sources than are here now: sh packaging/macos/build-engine.sh" >&2; exit 1; }
 done
 
 TEAM=
