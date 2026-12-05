@@ -11,6 +11,8 @@ fgipsec-core.workspace = true
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "wayland", "x11"] }
 env_logger = { version = "0.11.11", default-features = false, features = ["auto-color", "humantime"] }
 opener = { version = "0.9.0", features = ["reveal"] }
+# the system's "open file" dialog: the CA file, importing a connection
+rfd = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 fgipsec-helper.workspace = true

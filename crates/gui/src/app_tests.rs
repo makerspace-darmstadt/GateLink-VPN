@@ -1096,7 +1096,7 @@ fn a_field_the_mode_does_not_use_does_not_block() {
         "jané".into(),
         &mut app.cfg.profiles[0].fg().auth.username,
     );
-    assert!(app.cfg.profiles[0].fortigate().unwrap().sso.enabled);
+    app.cfg.profiles[0].fg().sso.enabled = true;
     assert!(app.problems().is_empty(), "SSO doesn't use the username");
     app.cfg.profiles[0].fg().sso.enabled = false;
     assert_eq!(
@@ -1415,7 +1415,7 @@ fn a_field_warning_does_not_move_what_is_below() {
     let below = |nodes: &[(egui::accesskit::NodeId, egui::accesskit::Node)]| {
         nodes
             .iter()
-            .find(|(_, n)| n.role() == Role::TextInput && n.label() == Some("Certificate Name"))
+            .find(|(_, n)| n.label() == Some("Override System Trust Store"))
             .and_then(|(_, n)| n.bounds())
             .unwrap()
     };
@@ -1852,26 +1852,88 @@ fn the_gateway_authentication_decides_which_fields_are_shown() {
     let mut app = app_with(&MemoryStore::default());
     let has = |labels: &[String], l: &str| labels.iter().any(|x| x == l);
     let labels = editor_labels(&mut app);
-    assert!(has(&labels, "Certificate Name") && has(&labels, "CA Certificate File"));
+    assert!(has(&labels, "Override System Trust Store"));
+    assert!(
+        !has(&labels, "Certificate Name"),
+        "the name on the certificate is the gateway's"
+    );
+    assert!(
+        !has(&labels, "Choose…"),
+        "no file to choose while the system's trust store is used"
+    );
     assert!(
         !has(&labels, "Pre-shared Key"),
-        "no key to enter with a certificate and SSO"
+        "no key to enter with a certificate and a user login"
     );
+    let ca = std::path::PathBuf::from("/etc/ssl/office-ca.pem");
+    let id = app.cfg.profiles[0].id.clone();
+    app.picked(Pick::Ca(id.clone()), None);
+    assert_eq!(
+        app.cfg.profiles[0].fg().gateway_auth.ca_file,
+        None,
+        "a closed dialog changes nothing"
+    );
+    app.picked(Pick::Ca(id), Some(ca.clone()));
+    assert_eq!(
+        app.cfg.profiles[0]
+            .fg()
+            .gateway_auth
+            .ca_file
+            .as_ref()
+            .map(|f| f.as_path().to_owned()),
+        Some(ca)
+    );
+    let labels = editor_labels(&mut app);
+    assert!(has(&labels, "Choose…"));
     let Vpn::FortiGate(f) = &mut app.cfg.profiles[0].vpn;
     f.gateway_auth.method = GatewayAuthMethod::Psk;
     let labels = editor_labels(&mut app);
     assert!(has(&labels, "Pre-shared Key"));
-    assert!(!has(&labels, "Certificate Name") && !has(&labels, "CA Certificate File"));
+    assert!(!has(&labels, "Override System Trust Store") && !has(&labels, "Choose…"));
 }
 
 #[test]
-fn text_in_an_unused_certificate_field_blocks_nothing() {
-    let p = Profile::default();
-    assert!(Field::CertName.in_use(&p) && Field::CaFile.in_use(&p));
-    let mut p = Profile::default();
-    let Vpn::FortiGate(f) = &mut p.vpn;
-    f.gateway_auth.method = GatewayAuthMethod::Psk;
-    assert!(!Field::CertName.in_use(&p) && !Field::CaFile.in_use(&p));
+fn a_connection_file_is_imported_as_a_new_connection() {
+    let t = TempConfig::new();
+    let mut app = app_with(&MemoryStore::default());
+    let before = app.cfg.profiles.len();
+    let dir = t.dir.join("shared");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Office.toml");
+    std::fs::write(
+        &file,
+        "gateway = \"vpn.example.com\"\n\n[sso]\nenabled = true\nport = 10443\n",
+    )
+    .unwrap();
+    app.picked(Pick::Import, Some(file.clone()));
+    assert_eq!(app.share_error, None);
+    assert_eq!(app.cfg.profiles.len(), before + 1);
+    assert_eq!(app.cfg.selected, before, "the new connection is selected");
+    let p = &app.cfg.profiles[before];
+    assert_eq!(p.name.as_str(), "Office", "named after the file");
+    assert_eq!(p.gateway_text(), "vpn.example.com");
+    assert!(p.fortigate().unwrap().sso.enabled);
+    assert!(app.unsaved(), "nothing is written until Save");
+    // the same file again: another connection, under another name and id
+    app.picked(Pick::Import, Some(file));
+    assert_eq!(app.cfg.profiles.len(), before + 2);
+    assert_ne!(app.cfg.profiles[before + 1].name.as_str(), "Office");
+    assert_ne!(app.cfg.profiles[before + 1].id, app.cfg.profiles[before].id);
+
+    // not a connection file: nothing is added, and the app says why
+    let bad = dir.join("notes.toml");
+    std::fs::write(&bad, "gateway = \"vpn example\"\n").unwrap();
+    app.picked(Pick::Import, Some(bad));
+    assert_eq!(app.cfg.profiles.len(), before + 2);
+    assert!(
+        app.share_error
+            .as_deref()
+            .is_some_and(|e| e.contains("couldn't be imported")),
+        "{:?}",
+        app.share_error
+    );
+    app.picked(Pick::Import, Some(dir.join("missing.toml")));
+    assert_eq!(app.cfg.profiles.len(), before + 2);
 }
 
 #[test]

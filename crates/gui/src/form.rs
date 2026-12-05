@@ -2,7 +2,7 @@
 //! a field differs from it, the text lives in `Drafts`. A draft that doesn't parse shows its error under the field,
 //! keeps the last valid value, and makes the app refuse Save and Connect until it's fixed.
 
-use crate::config::{GatewayAuthMethod, Profile, RouteMode, UserAuth};
+use crate::config::{Profile, RouteMode, UserAuth};
 use crate::net::Transport;
 use eframe::egui::{self, RichText};
 use std::collections::BTreeMap;
@@ -25,8 +25,6 @@ pub enum Field {
     Description,
     Gateway,
     BackupGateways,
-    CertName,
-    CaFile,
     Username,
     SsoPort,
     IkePort,
@@ -47,8 +45,6 @@ impl Field {
             Field::Description => "Description",
             Field::Gateway => "Remote Gateway",
             Field::BackupGateways => "Backup Gateways",
-            Field::CertName => "Certificate Name",
-            Field::CaFile => "CA Certificate File",
             Field::Username => "Username",
             Field::SsoPort => "SSO Port",
             Field::IkePort => "IKE UDP Port",
@@ -74,16 +70,11 @@ impl Field {
                     | Field::CustomRoutes
                     | Field::DnsDomains
                     | Field::TcpPort
-                    | Field::CertName
-                    | Field::CaFile
                     | Field::PpkId
                     | Field::BackupGateways
             );
         };
         match self {
-            Field::CertName | Field::CaFile => {
-                f.gateway_auth.method == GatewayAuthMethod::Certificate
-            }
             Field::Username => !f.sso.enabled && f.auth.mode == UserAuth::Eap,
             Field::SsoPort => f.sso.enabled,
             Field::PpkId => f.ppk.enabled,

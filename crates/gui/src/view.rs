@@ -152,6 +152,12 @@ impl App {
                         if theme::list_button(ui, !busy, icon::PLUS, "New Connection").clicked() {
                             self.new_connection = Some(NewConnection::open(self.launcher.as_ref()));
                         }
+                        if theme::list_button(ui, !busy, icon::LOG_IN, "Import Connection…")
+                            .on_hover_text(IMPORT_HELP)
+                            .clicked()
+                        {
+                            self.file_dialog.open(Pick::Import, ui.ctx());
+                        }
                     });
             });
     }
@@ -1024,7 +1030,21 @@ impl App {
         let keyring_warning = self.keyring_warning.as_deref();
         match vpn {
             Vpn::FortiGate(f) => {
-                connection_card(ui, drafts, &owner, f, psk, keyring_warning, fix, scroll);
+                let mut choose_ca = false;
+                connection_card(
+                    ui,
+                    drafts,
+                    &owner,
+                    f,
+                    psk,
+                    keyring_warning,
+                    fix,
+                    scroll,
+                    &mut choose_ca,
+                );
+                if choose_ca {
+                    self.file_dialog.open(Pick::Ca(id.clone()), ui.ctx());
+                }
                 sign_in_card(ui, drafts, &owner, f, fix, scroll);
                 ui.horizontal(|ui| {
                     ui.add_space(2.0);
@@ -1313,7 +1333,11 @@ fn fix_column(
     });
 }
 
-/// Gateway, and how it proves itself: certificate name and CA, or the PSK.
+/// The space between two choices in a row.
+const CHOICE_GAP: f32 = 24.0;
+const CA_HELP: &str = "The gateway's certificate must come from a CA in this PEM file, instead of one this system trusts. For a FortiGate with a certificate from your own CA.";
+
+/// Gateway, and how it proves itself: its certificate (the name on it is the gateway's) or the PSK.
 #[allow(clippy::too_many_arguments)]
 fn connection_card(
     ui: &mut Ui,
@@ -1324,6 +1348,8 @@ fn connection_card(
     keyring_warning: Option<&str>,
     fix: Option<Fix>,
     scroll: bool,
+    // set when the user asks for the file dialog to choose the CA file
+    choose_ca: &mut bool,
 ) {
     let key = (owner.clone(), Field::Gateway);
     theme::card(ui, |ui| {
@@ -1356,41 +1382,39 @@ fn connection_card(
         );
         ui.label(theme::caption(ui, "Gateway Authentication"));
         let method = &mut p.gateway_auth.method;
-        ui.radio_value(method, GatewayAuthMethod::Certificate, "Certificate")
-            .on_hover_text(
-                "The gateway shows a certificate; this app checks its name and who issued it.",
-            );
-        ui.radio_value(method, GatewayAuthMethod::Psk, "Pre-shared key")
-            .on_hover_text("Everyone who knows the key can pose as the gateway.");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = CHOICE_GAP;
+            ui.radio_value(method, GatewayAuthMethod::Certificate, "Certificate")
+                .on_hover_text(
+                    "The gateway shows a certificate; this app checks its name and who issued it.",
+                );
+            ui.radio_value(method, GatewayAuthMethod::Psk, "Pre-shared key")
+                .on_hover_text("Everyone who knows the key can pose as the gateway.");
+        });
         ui.add_space(4.0);
         if p.gateway_auth.method == GatewayAuthMethod::Certificate {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = FIELD_GAP;
-                form::parsed_opt_field(
-                    ui,
-                    w,
-                    drafts,
-                    (owner.clone(), Field::CertName),
-                    &mut p.gateway_auth.cert_name,
-                    Look {
-                        help: "The subject of the gateway's certificate. Empty: CN= and the gateway's name.",
-                        width: Some(w),
-                        ..Look::hint("CN=vpn.example.com")
-                    },
-                );
-                form::parsed_opt_field(
-                    ui,
-                    w,
-                    drafts,
-                    (owner.clone(), Field::CaFile),
-                    &mut p.gateway_auth.ca_file,
-                    Look {
-                        help: "A PEM file with the CA that issued it. Empty: the CAs this system trusts.",
-                        width: Some(w),
-                        ..Look::hint("system trust store")
-                    },
-                );
-            });
+            let mut own_ca = p.gateway_auth.ca_file.is_some();
+            let changed = ui
+                .checkbox(&mut own_ca, "Override System Trust Store")
+                .on_hover_text(CA_HELP)
+                .changed();
+            if changed && own_ca {
+                // stays off until a file was chosen
+                *choose_ca = true;
+            } else if changed {
+                p.gateway_auth.ca_file = None;
+            }
+            if let Some(file) = &p.gateway_auth.ca_file {
+                ui.horizontal(|ui| {
+                    ui.add_space(26.0);
+                    if ui.button("Choose…").on_hover_text(CA_HELP).clicked() {
+                        *choose_ca = true;
+                    }
+                    let path = file.as_path().display().to_string();
+                    ui.add(egui::Label::new(RichText::new(&path).monospace()).truncate())
+                        .on_hover_text(path);
+                });
+            }
             let ip = p.gateway_auth.cert_name.is_none()
                 && matches!(p.gateway, Some(crate::net::Host::Ip(_)));
             form::warning_slot(ui, ip.then_some(config::CERT_NEEDS_NAME));
@@ -1462,14 +1486,17 @@ fn sign_in_card(
                     )
                 });
             });
-            ui.checkbox(
-                &mut p.sso.open_browser,
-                "Open the login page in the browser automatically",
-            );
-            ui.checkbox(
-                &mut p.sso.verify_cert,
-                "Verify the server certificate on the SSO port",
-            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = CHOICE_GAP;
+                ui.checkbox(
+                    &mut p.sso.open_browser,
+                    "Open the login page in the browser automatically",
+                );
+                ui.checkbox(
+                    &mut p.sso.verify_cert,
+                    "Verify the server certificate on the SSO port",
+                );
+            });
             if !p.sso.verify_cert {
                 let warning = "Without verification, anyone between you and the FortiGate can send you to a fake login page. Only turn this off if the FortiGate's certificate can't be verified.";
                 ui.add(
@@ -1479,16 +1506,19 @@ fn sign_in_card(
             }
         } else {
             ui.label(theme::caption(ui, "User Authentication"));
-            ui.radio_value(
-                &mut p.auth.mode,
-                UserAuth::Eap,
-                "Username and password (EAP)",
-            );
-            ui.radio_value(
-                &mut p.auth.mode,
-                UserAuth::None,
-                "None (pre-shared key only)",
-            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = CHOICE_GAP;
+                ui.radio_value(
+                    &mut p.auth.mode,
+                    UserAuth::Eap,
+                    "Username and password (EAP)",
+                );
+                ui.radio_value(
+                    &mut p.auth.mode,
+                    UserAuth::None,
+                    "None (pre-shared key only)",
+                );
+            });
             if p.auth.mode == UserAuth::Eap {
                 ui.add_space(4.0);
                 let w = half(ui);
@@ -1566,12 +1596,15 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
         |ui| {
             ui.label(theme::weak(ui, "IKE version 2, addresses by Mode Config"));
             ui.label(theme::caption(ui, "Transport"));
-            ui.radio_value(&mut p.ike.transport, Transport::Udp, "UDP")
-                .on_hover_text("The normal case: fastest, and every FortiGate accepts it.");
-            ui.radio_value(&mut p.ike.transport, Transport::Tcp, "TCP")
-                .on_hover_text(
-                    "For networks that let no UDP through. The FortiGate must have ike-tcp-service enabled. Slower, and it needs the strongSwan that comes with this app.",
-                );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = CHOICE_GAP;
+                ui.radio_value(&mut p.ike.transport, Transport::Udp, "UDP")
+                    .on_hover_text("The normal case: fastest, and every FortiGate accepts it.");
+                ui.radio_value(&mut p.ike.transport, Transport::Tcp, "TCP")
+                    .on_hover_text(
+                        "For networks that let no UDP through. The FortiGate must have ike-tcp-service enabled. Slower, and it needs the strongSwan that comes with this app.",
+                    );
+            });
             ui.add_space(4.0);
             if tcp {
                 form::parsed_field(
@@ -1646,15 +1679,17 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
                 ui,
                 "A preset sets Phase 1 and Phase 2 below. The FortiGate must offer the same.",
             ));
-            for c in CryptoPreset::ALL {
-                let r = ui.radio(preset == Some(c), c.name());
-                if r.on_hover_text(c.summary()).clicked() {
-                    c.apply(p);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = CHOICE_GAP;
+                for c in CryptoPreset::ALL {
+                    let r = ui.radio(preset == Some(c), c.name());
+                    if r.on_hover_text(c.summary()).clicked() {
+                        c.apply(p);
+                    }
                 }
-                ui.horizontal(|ui| {
-                    ui.add_space(26.0);
-                    ui.label(theme::weak(ui, c.summary()));
-                });
+            });
+            if let Some(c) = preset {
+                ui.label(theme::weak(ui, c.summary()));
             }
             if preset.is_none() {
                 ui.label(theme::weak(ui, "Custom: set in Phase 1 and Phase 2."));
@@ -1807,21 +1842,24 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
         net_marked,
         |ui| {
             ui.label(theme::caption(ui, "Routing"));
-            ui.radio_value(
-                &mut p.network.route_mode,
-                RouteMode::Gateway,
-                "As pushed by the FortiGate",
-            );
-            ui.radio_value(
-                &mut p.network.route_mode,
-                RouteMode::Full,
-                "All traffic through the VPN",
-            );
-            ui.radio_value(
-                &mut p.network.route_mode,
-                RouteMode::Custom,
-                "Only these networks:",
-            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = CHOICE_GAP;
+                ui.radio_value(
+                    &mut p.network.route_mode,
+                    RouteMode::Gateway,
+                    "As pushed by the FortiGate",
+                );
+                ui.radio_value(
+                    &mut p.network.route_mode,
+                    RouteMode::Full,
+                    "All traffic through the VPN",
+                );
+                ui.radio_value(
+                    &mut p.network.route_mode,
+                    RouteMode::Custom,
+                    "Only these networks:",
+                );
+            });
             if p.network.route_mode == RouteMode::Custom {
                 ui.horizontal(|ui| {
                     ui.add_space(26.0);

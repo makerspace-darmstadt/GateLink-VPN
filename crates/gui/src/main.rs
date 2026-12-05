@@ -7,6 +7,7 @@
 
 mod form;
 mod glide;
+mod picker;
 mod theme;
 mod view;
 
@@ -21,6 +22,7 @@ use fgipsec_core::protocol::BackendEvent;
 use fgipsec_core::session::{Event, Session};
 use fgipsec_core::{config, diag, keyring, net};
 use form::{DraftOwner, Field};
+use picker::Pick;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::Arc;
@@ -72,7 +74,10 @@ fn launcher() -> Arc<dyn HelperLauncher> {
 }
 
 const UID_HELP: &str = "Identifies this installation to the FortiGate, like the UID FortiClient generates at install. The app sends it with the SSO login and uses it as the EAP identity. The FortiGate may track devices by it, so only regenerate it if this setup was copied from another machine. Shared connection files don't include it.";
-const SHARE_HELP: &str = "Shows this connection's file in your file manager. Send the file to a colleague, who puts it in their profiles folder and restarts the app. The PSK and password aren't in the file.";
+const SHARE_HELP: &str = "Shows this connection's file in your file manager. Send the file to a colleague, who adds it with Import Connection. The PSK and password aren't in the file.";
+const IMPORT_HELP: &str = "Adds a connection from a file somebody shared with you. The PSK and password aren't in such a file: enter them afterwards.";
+/// More than any connection file holds; a larger file is something else.
+const IMPORT_MAX: u64 = 256 * 1024;
 
 const FIX_FIRST: &str = "Fix the fields marked ⚠ first.";
 
@@ -176,6 +181,8 @@ struct App {
     stats_at: Option<Instant>,
     glide: glide::Glide,
     new_connection: Option<NewConnection>,
+    /// the system's file dialog, for the CA file and for importing a connection
+    file_dialog: picker::FileDialog,
 }
 
 /// The open New Connection dialog: a list of connection types, and the selected type's first settings.
@@ -287,6 +294,7 @@ impl App {
             stats_at: None,
             glide: glide::Glide::default(),
             new_connection: None,
+            file_dialog: picker::FileDialog::default(),
         };
         if !config_path().exists() {
             app.save(); // writes the generated UID on first start
@@ -560,6 +568,61 @@ impl App {
         }
     }
 
+    /// The file dialog answered: use the file for what it was chosen for.
+    fn picked(&mut self, pick: Pick, file: Option<std::path::PathBuf>) {
+        let Some(file) = file else {
+            return;
+        };
+        match pick {
+            Pick::Ca(id) => {
+                let chosen = file.to_string_lossy().parse::<net::FilePath>();
+                let profile = self.cfg.profiles.iter_mut().find(|p| p.id == id);
+                if let (Ok(path), Some(Vpn::FortiGate(f))) = (chosen, profile.map(|p| &mut p.vpn)) {
+                    f.gateway_auth.ca_file = Some(path);
+                }
+            }
+            Pick::Import => self.import_profile(&file),
+        }
+    }
+
+    /// Add the connection in `file` (one made by Share, or written by hand) as a new one. Nothing is written
+    /// until Save.
+    fn import_profile(&mut self, file: &Path) {
+        let read = || -> Result<Profile, String> {
+            let size = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
+            if size > IMPORT_MAX {
+                return Err("this isn't a connection file: it is too large".into());
+            }
+            let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+            let mut p = config::parse_profile(&text)?;
+            // the file's name is the connection's name, as in the profiles folder
+            p.name = file
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.parse().ok())
+                .unwrap_or_default();
+            p.id = config::new_uid();
+            Ok(p)
+        };
+        match read() {
+            Ok(p) => {
+                self.share_error = None;
+                self.add_profile(p);
+            }
+            Err(e) => {
+                self.share_error = Some(diag(
+                    "error",
+                    "the connection couldn't be imported",
+                    &e,
+                    &format!(
+                        "choose a connection file (.toml) that Share made; this was {}",
+                        file.display()
+                    ),
+                ));
+            }
+        }
+    }
+
     /// Add `p` under a name no other connection has, and select it.
     fn add_profile(&mut self, mut p: Profile) {
         p.name = self.cfg.unique_name(&p.name);
@@ -734,6 +797,9 @@ impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
         self.handle_events();
+        if let Some((pick, file)) = self.file_dialog.answer() {
+            self.picked(pick, file);
+        }
         let problems = self.problems();
         if std::mem::take(&mut self.want_attention) {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
