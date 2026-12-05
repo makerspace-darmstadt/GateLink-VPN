@@ -54,6 +54,8 @@ pub fn privileged_main(run: fn(&BackendRequest) -> Result<(), String>) -> i32 {
         }
     };
     VERBOSE.store(req.verbose, Ordering::Relaxed);
+    // the first sign of life: the app stops waiting for a helper that never says anything
+    blog(format!("VPN helper {} started", env!("CARGO_PKG_VERSION")));
     std::thread::spawn(|| {
         for line in std::io::stdin().lock().lines() {
             match line {

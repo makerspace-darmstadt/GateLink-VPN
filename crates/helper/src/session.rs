@@ -46,7 +46,18 @@ pub fn run(
     opts: &TunnelOpts,
     after_up: &dyn Fn() -> Result<(), String>,
 ) -> Result<(), String> {
-    let result = up_and_wait(engine, tun, opts, after_up);
+    run_until(&STOP, engine, tun, opts, after_up)
+}
+
+/// `run`, ended by `stop`.
+fn run_until(
+    stop: &AtomicBool,
+    engine: &mut dyn Engine,
+    tun: &mut dyn TunnelDevice,
+    opts: &TunnelOpts,
+    after_up: &dyn Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    let result = up_and_wait(stop, engine, tun, opts, after_up);
     // the SA first: the engine then removes the VPN's DNS servers while the device still exists
     engine.disconnect();
     tun.down(&bdbg);
@@ -59,12 +70,21 @@ pub fn run(
 
 /// Connect, configure the device, run `after_up` and wait until the session ends. The caller tears down.
 fn up_and_wait(
+    stop: &AtomicBool,
     engine: &mut dyn Engine,
     tun: &mut dyn TunnelDevice,
     opts: &TunnelOpts,
     after_up: &dyn Fn() -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut est = engine.connect(&blog)?;
+    let mut est = match engine.connect(stop, &blog) {
+        // asked to stop while connecting: whatever the attempt ended with, it isn't an error to report
+        Err(_) if stop.load(Ordering::SeqCst) => {
+            blog("disconnecting: stopped while connecting".into());
+            status(BackendEvent::Disconnecting);
+            return Ok(());
+        }
+        r => r?,
+    };
     blog(format!(
         "IKE SA + child SA established: ip {} traffic selectors [{}]{}",
         est.vip,
@@ -103,7 +123,7 @@ fn up_and_wait(
         ip: est.vip,
         ip6: est.v6.vip,
     });
-    if STOP.load(Ordering::SeqCst) {
+    if stop.load(Ordering::SeqCst) {
         return Ok(());
     }
     // the profile's own DNS servers take the place of the gateway's
@@ -175,7 +195,7 @@ fn up_and_wait(
     status(BackendEvent::Connected);
 
     let mut reason = "disconnect requested";
-    while !STOP.load(Ordering::SeqCst) {
+    while !stop.load(Ordering::SeqCst) {
         match engine.ended(Duration::from_secs(1)) {
             Ok(true) => {
                 reason = "the gateway ended the connection";
@@ -209,11 +229,21 @@ mod tests {
         connect: Result<(), String>,
         /// DNS domains the gateway pushes
         domains: Vec<&'static str>,
+        /// the user cancels while it connects
+        stopped_meanwhile: bool,
     }
 
     impl Engine for FakeEngine {
-        fn connect(&mut self, _: &dyn Fn(String)) -> Result<Established, String> {
+        fn connect(
+            &mut self,
+            stop: &AtomicBool,
+            _: &dyn Fn(String),
+        ) -> Result<Established, String> {
             self.calls.borrow_mut().push("connect");
+            if self.stopped_meanwhile {
+                stop.store(true, Ordering::SeqCst);
+                return Err("given up".into());
+            }
             self.connect.clone().map(|()| Established {
                 v6: Default::default(),
                 gateway: Ipv4Addr::new(198, 51, 100, 7),
@@ -297,6 +327,7 @@ mod tests {
             calls: calls.clone(),
             connect,
             domains: vec![],
+            stopped_meanwhile: false,
         };
         let mut tun = FakeTunnel {
             calls: calls.clone(),
@@ -319,6 +350,7 @@ mod tests {
             calls: Calls::default(),
             connect: Ok(()),
             domains: pushed.to_vec(),
+            stopped_meanwhile: false,
         };
         let seen = Rc::new(RefCell::new(Vec::new()));
         let mut tun = FakeTunnel {
@@ -341,6 +373,7 @@ mod tests {
             calls: Calls::default(),
             connect: Ok(()),
             domains: vec!["lab.example.com"],
+            stopped_meanwhile: false,
         };
         let seen = Rc::new(RefCell::new(Vec::new()));
         let mut tun = FakeTunnel {
@@ -397,6 +430,27 @@ mod tests {
                 "down"
             ]
         );
+    }
+
+    #[test]
+    fn stopping_while_it_connects_ends_the_session_without_an_error() {
+        let calls = Calls::default();
+        let mut engine = FakeEngine {
+            calls: calls.clone(),
+            connect: Ok(()),
+            domains: vec![],
+            stopped_meanwhile: true,
+        };
+        let mut tun = FakeTunnel {
+            calls: calls.clone(),
+            configure: Ok(()),
+            routes: vec![],
+            domains: Default::default(),
+        };
+        let stop = AtomicBool::new(false);
+        let r = run_until(&stop, &mut engine, &mut tun, &opts(), &|| Ok(()));
+        assert_eq!(r, Ok(()));
+        assert_eq!(*calls.borrow(), ["connect", "disconnect", "down"]);
     }
 
     #[test]

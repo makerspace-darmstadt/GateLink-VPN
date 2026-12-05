@@ -98,8 +98,9 @@ impl Established {
 
 /// A running IKE engine with one connection loaded. Runs in the privileged helper.
 pub trait Engine {
-    /// Negotiate the IKE SA and the child SA; engine log lines go to `log`.
-    fn connect(&mut self, log: &dyn Fn(String)) -> Result<Established, String>;
+    /// Negotiate the IKE SA and the child SA; engine log lines go to `log`. Gives up with an error soon after
+    /// `stop` is set; `disconnect` then ends what was begun.
+    fn connect(&mut self, stop: &AtomicBool, log: &dyn Fn(String)) -> Result<Established, String>;
 
     /// Start reporting when the SA goes down. Called once the tunnel is up, before `ended`.
     fn watch(&mut self) -> Result<(), String>;

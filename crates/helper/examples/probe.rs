@@ -336,7 +336,9 @@ mod probe {
             StrongswanEngine::start(&binary, &conf, params, false, |l| eprintln!("{l}"))?;
         #[cfg(any(target_os = "macos", windows))]
         let ifname: IfName = engine.tun_name(Duration::from_secs(5))?;
-        let mut result = engine.connect(&|l| eprintln!("{l}"));
+        let mut result = engine.connect(&std::sync::atomic::AtomicBool::new(false), &|l| {
+            eprintln!("{l}")
+        });
         if let Ok(est) = &result {
             println!(
                 "ESTABLISHED transport={transport} gateway={} vip={} remote_ts={:?} split_include={:?}",

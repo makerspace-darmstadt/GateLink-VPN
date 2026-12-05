@@ -5,9 +5,9 @@
 use crate::pipe::{self, Pipe};
 use fgipsec_core::engine::HelperLauncher;
 use fgipsec_core::protocol::BackendRequest;
-use fgipsec_core::session::{Control, Sink, stdout_event};
+use fgipsec_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump};
 use fgipsec_strongswan::charon;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -23,6 +23,14 @@ fn not_running() -> String {
 }
 
 /// The control channel: writes to the pipe the session reads from.
+struct Reader(Arc<Pipe>);
+
+impl Read for Reader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
 struct Writer(Arc<Pipe>);
 
 impl Write for Writer {
@@ -83,10 +91,13 @@ pub fn run_at(
     if cancel.load(Ordering::SeqCst) {
         control.disconnect();
     }
-    for line in BufReader::new(&*pipe).lines().map_while(Result::ok) {
-        send(stdout_event(line));
-    }
+    let ended = pump(Reader(pipe.clone()), None, cancel, &send);
     control.detach();
+    if ended == Pumped::Abandoned {
+        // the reader still holds the pipe: end its read, so the pipe closes and the service ends the session
+        pipe.hang_up();
+        send(Event::Log(abandoned_note()));
+    }
     // how the session ended was reported as an event; the service closing the pipe is the normal end
     Ok(())
 }

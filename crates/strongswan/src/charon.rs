@@ -25,6 +25,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vec1::Vec1;
 
@@ -1043,7 +1044,13 @@ pub fn explain_with(log: &[String], ppk: bool) -> String {
 }
 
 /// Load the connection and secrets, initiate, and return what the gateway assigned. Log lines go to `log`.
-pub fn connect(v: &mut Vici, p: &ConnParams, log: &dyn Fn(String)) -> Result<Established, String> {
+pub fn connect(
+    v: &mut Vici,
+    p: &ConnParams,
+    stop: &AtomicBool,
+    log: &dyn Fn(String),
+) -> Result<Established, String> {
+    let stop = &|| stop.load(Ordering::SeqCst);
     if let GatewayAuth::Certificate { name, anchors } = &p.gateway_auth {
         let n = load_anchors(v, anchors)?;
         log(format!(
@@ -1105,10 +1112,11 @@ pub fn connect(v: &mut Vici, p: &ConnParams, log: &dyn Fn(String)) -> Result<Est
         loglevel: 1,
     };
     // only to explain a failure: charon's stderr (forwarded to the log) already has every line
-    let st: Status = v.request(
+    let st: Status = v.request_until(
         Cmd::Initiate,
         &req,
         Duration::from_secs(40),
+        stop,
         &mut |_, body| {
             if let Ok(l) = serde_vici::from_slice::<LogLine>(body) {
                 lines.push(l.msg);
@@ -1128,8 +1136,16 @@ pub fn connect(v: &mut Vici, p: &ConnParams, log: &dyn Fn(String)) -> Result<Est
             timeout: 15000,
             loglevel: 1,
         };
-        let st: Result<Status, String> =
-            v.request(Cmd::Initiate, &req, Duration::from_secs(20), &mut |_, _| {});
+        let st: Result<Status, String> = v.request_until(
+            Cmd::Initiate,
+            &req,
+            Duration::from_secs(20),
+            stop,
+            &mut |_, _| {},
+        );
+        if matches!(&st, Err(e) if e == crate::vici::STOPPED) {
+            return Err(crate::vici::STOPPED.into());
+        }
         if matches!(st, Ok(Status { success: true, .. })) {
             est = established(v, log).inspect_err(|_| terminate(v))?;
         } else {
@@ -1909,7 +1925,7 @@ mod tests {
             ("terminate", vec![ok()]),
         ]);
         assert!(
-            connect(&mut v, &params(), &|_| {}).is_err(),
+            connect(&mut v, &params(), &AtomicBool::new(false), &|_| {}).is_err(),
             "no virtual IP, IPv6 gateway: unusable"
         );
         drop(v);
@@ -2197,7 +2213,10 @@ mod tests {
             ("initiate", vec![line, failed]),
         ]);
         let logged = std::cell::RefCell::new(Vec::new());
-        let e = connect(&mut v, &params(), &|l| logged.borrow_mut().push(l)).unwrap_err();
+        let e = connect(&mut v, &params(), &AtomicBool::new(false), &|l| {
+            logged.borrow_mut().push(l)
+        })
+        .unwrap_err();
         drop(v);
         h.join().unwrap();
         assert!(

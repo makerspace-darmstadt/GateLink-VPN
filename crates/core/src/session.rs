@@ -335,6 +335,7 @@ fn pick_gateway(
                 }
                 return Ok(i);
             }
+            Err(_) if cancel.load(Ordering::SeqCst) => return Ok(0),
             Err(e) => log(format!(
                 "{g} doesn't answer on the SSO port {}: {e}",
                 port.get()
@@ -462,7 +463,12 @@ fn run_fortigate(
             pick_gateway(
                 &gateways,
                 p.sso.port,
-                &|g| tcp_probe(g, p.sso.port),
+                // in the background, so Cancel doesn't wait for a gateway that is silent
+                &|g| {
+                    let (g, port) = (g.clone(), p.sso.port);
+                    crate::saml::in_background(cancel, move || tcp_probe(&g, port))
+                        .unwrap_or_else(|_| Err("cancelled".into()))
+                },
                 cancel,
                 &move |m| s(Event::Log(m)),
             )?
@@ -534,6 +540,99 @@ fn sso_login(
     Ok(saml.token)
 }
 
+/// How long the helper gets to end a session after it was asked to, before the app stops waiting for it.
+pub const TEARDOWN_PATIENCE: Duration = Duration::from_secs(20);
+/// The same for a helper that hasn't said anything yet: it may not have started at all.
+const SILENT_PATIENCE: Duration = Duration::from_secs(2);
+
+/// How forwarding the helper's output ended.
+#[derive(Debug, PartialEq)]
+pub enum Pumped {
+    /// the helper closed its output: the session is over
+    Ended,
+    /// nothing came within the time given for the first line
+    NoAnswer,
+    /// the user asked to stop, and the helper didn't end in time. Closing the control channel makes it tear down
+    /// on its own.
+    Abandoned,
+}
+
+/// Forward the helper's lines from `output` to `send` until the helper closes it. Never waits forever: with
+/// `first_within`, a helper that says nothing for that long counts as not running, and once `cancel` is set the
+/// helper has `TEARDOWN_PATIENCE` to finish. The launcher then closes the control channel.
+pub fn pump(
+    output: impl std::io::Read + Send + 'static,
+    first_within: Option<Duration>,
+    cancel: &AtomicBool,
+    send: &Sink,
+) -> Pumped {
+    pump_with(output, first_within, TEARDOWN_PATIENCE, cancel, send)
+}
+
+fn pump_with(
+    output: impl std::io::Read + Send + 'static,
+    first_within: Option<Duration>,
+    teardown: Duration,
+    cancel: &AtomicBool,
+    send: &Sink,
+) -> Pumped {
+    use std::io::BufRead;
+    use std::sync::mpsc::RecvTimeoutError;
+    let (tx, rx) = std::sync::mpsc::channel();
+    // reading blocks: on its own thread, which ends with the helper's output
+    std::thread::spawn(move || {
+        let mut output = std::io::BufReader::new(output);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match output.read_until(b'\n', &mut line) {
+                Ok(n) if n > 0 => {
+                    let l = String::from_utf8_lossy(&line);
+                    if tx
+                        .send(l.trim_end_matches(['\n', '\r']).to_owned())
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                _ => return,
+            }
+        }
+    });
+    let started = Instant::now();
+    let mut heard = false;
+    let mut asked: Option<Instant> = None;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(line) => {
+                heard = true;
+                send(stdout_event(line));
+            }
+            Err(RecvTimeoutError::Disconnected) => return Pumped::Ended,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if cancel.load(Ordering::SeqCst) {
+            let since = *asked.get_or_insert_with(Instant::now);
+            if since.elapsed()
+                > if heard {
+                    teardown
+                } else {
+                    SILENT_PATIENCE.min(teardown)
+                }
+            {
+                return Pumped::Abandoned;
+            }
+        } else if !heard && first_within.is_some_and(|t| started.elapsed() > t) {
+            return Pumped::NoAnswer;
+        }
+    }
+}
+
+/// What a launcher logs when it stopped waiting for the helper (`Pumped::Abandoned`).
+pub fn abandoned_note() -> String {
+    "the VPN helper didn't finish in time; the app stopped waiting, the helper ends the session on its own".into()
+}
+
 /// What a line from the helper means for the app: a status event, or a log line. An `@@` line that doesn't parse is
 /// logged as an error, so a backend/GUI mismatch shows up instead of being ignored.
 pub fn stdout_event(line: String) -> Event {
@@ -557,6 +656,79 @@ mod tests {
         p.fg().sso.enabled = true;
         p.psk = "k".into();
         (cfg, p)
+    }
+
+    /// A helper's output that stays open: what was written to it, then silence.
+    fn open_output(said: &[u8]) -> (std::io::PipeReader, std::io::PipeWriter) {
+        let (r, mut w) = std::io::pipe().unwrap();
+        w.write_all(said).unwrap();
+        (r, w)
+    }
+
+    fn logged() -> (Sink, Arc<Mutex<Vec<String>>>) {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let l = lines.clone();
+        let sink: Sink = Arc::new(move |e| {
+            if let Event::Log(m) = e {
+                l.lock().unwrap().push(m);
+            }
+        });
+        (sink, lines)
+    }
+
+    #[test]
+    fn a_helper_that_never_says_anything_isnt_waited_for() {
+        let (r, _open) = open_output(b"");
+        let (sink, _) = logged();
+        let t = Some(Duration::from_millis(300));
+        let never = AtomicBool::new(false);
+        assert_eq!(pump(r, t, &never, &sink), Pumped::NoAnswer);
+        // one that spoke has all the time it needs, until it closes its output
+        let (r, open) = open_output(b"[*] started\n");
+        let closer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(600));
+            drop(open);
+        });
+        let (sink, lines) = logged();
+        assert_eq!(pump(r, t, &never, &sink), Pumped::Ended);
+        closer.join().unwrap();
+        assert_eq!(*lines.lock().unwrap(), ["[*] started"]);
+    }
+
+    #[test]
+    fn after_cancel_a_helper_that_doesnt_end_is_left_behind() {
+        let (r, _open) = open_output(b"[*] started\n");
+        let (sink, lines) = logged();
+        let cancel = AtomicBool::new(true);
+        let t0 = Instant::now();
+        let ended = pump_with(r, None, Duration::from_millis(400), &cancel, &sink);
+        assert_eq!(ended, Pumped::Abandoned);
+        assert!(
+            t0.elapsed() >= Duration::from_millis(400),
+            "it had its time"
+        );
+        assert_eq!(lines.lock().unwrap().len(), 1, "what it said came through");
+    }
+
+    #[test]
+    fn cancel_doesnt_go_on_to_the_next_gateway() {
+        let cancel = AtomicBool::new(false);
+        let gateways: Vec<Host> = vec!["a.example".parse().unwrap(), "b.example".parse().unwrap()];
+        let asked = std::cell::Cell::new(0);
+        let said = std::cell::RefCell::new(Vec::new());
+        let r = pick_gateway(
+            &gateways,
+            Port::try_from(443).unwrap(),
+            &|_| {
+                asked.set(asked.get() + 1);
+                cancel.store(true, Ordering::SeqCst);
+                Err("cancelled".into())
+            },
+            &cancel,
+            &|m| said.borrow_mut().push(m),
+        );
+        assert_eq!((r, asked.get()), (Ok(0), 1), "no second gateway, no error");
+        assert!(said.borrow().is_empty(), "{said:?}");
     }
 
     #[test]

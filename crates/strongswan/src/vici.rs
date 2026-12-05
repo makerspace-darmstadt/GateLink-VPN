@@ -214,6 +214,11 @@ impl Status {
     }
 }
 
+/// The error of a request that was given up because the session is being stopped.
+pub const STOPPED: &str = "stopped while waiting for charon";
+/// How often a request that can be given up looks whether it should.
+const STOP_CHECK: Duration = Duration::from_millis(200);
+
 /// An empty request or response body.
 #[derive(Serialize, Deserialize, Default)]
 pub struct Empty {}
@@ -330,11 +335,33 @@ impl Vici {
         timeout: Duration,
         on_event: &mut dyn FnMut(EventName, &[u8]),
     ) -> Result<A, String> {
+        self.request_until(cmd, req, timeout, &|| false, on_event)
+    }
+
+    /// `request` that is given up with Err(`STOPPED`) once `stop` says so. charon still works on the command and
+    /// answers it later: this connection is of no use after that, open a new one.
+    pub fn request_until<Q: Serialize, A: DeserializeOwned>(
+        &mut self,
+        cmd: Cmd,
+        req: &Q,
+        timeout: Duration,
+        stop: &dyn Fn() -> bool,
+        on_event: &mut dyn FnMut(EventName, &[u8]),
+    ) -> Result<A, String> {
         let name = cmd.as_str();
         let body = serde_vici::to_vec(req).map_err(|e| format!("VICI encode {name}: {e}"))?;
         self.send(&Packet::CmdRequest { cmd, body })?;
+        let t0 = std::time::Instant::now();
         loop {
-            match self.recv(Some(timeout))? {
+            if stop() {
+                return Err(STOPPED.into());
+            }
+            let left = timeout.saturating_sub(t0.elapsed());
+            let packet = match self.recv(Some(left.clamp(Duration::from_millis(1), STOP_CHECK)))? {
+                None if left > STOP_CHECK => continue,
+                p => p,
+            };
+            match packet {
                 Some(Packet::CmdResponse(body)) => {
                     return serde_vici::from_slice(&body)
                         .map_err(|e| format!("VICI decode {name}: {e}"));
@@ -449,6 +476,32 @@ mod tests {
                 3, 4, b'k', b'e', b'y', b'1', 0, 6, b'v', b'a', b'l', b'u', b'e', b'1'
             ]
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_request_is_given_up_when_the_session_stops() {
+        // a charon that takes the command and never answers
+        let (a, _b) = UnixStream::pair().unwrap();
+        let mut v = Vici::from_stream(a);
+        let t0 = std::time::Instant::now();
+        let r: Result<Status, String> = v.request_until(
+            Cmd::Initiate,
+            &Empty {},
+            Duration::from_secs(30),
+            &|| t0.elapsed() > Duration::from_millis(300),
+            &mut |_, _| {},
+        );
+        assert_eq!(r.err().as_deref(), Some(STOPPED));
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        // without a stop, the time limit still holds
+        let r: Result<Status, String> = v.request(
+            Cmd::Initiate,
+            &Empty {},
+            Duration::from_millis(300),
+            &mut |_, _| {},
+        );
+        assert!(r.unwrap_err().contains("no answer from charon"));
     }
 
     /// A fake charon on the other end of a socket pair: answers `initiate`, forwards one event first.

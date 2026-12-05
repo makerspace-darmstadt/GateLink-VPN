@@ -723,7 +723,7 @@ impl App {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
                 Event::Log(l) => self.push_log(l),
-                Event::Elevating => self.state = State::Elevating,
+                Event::Elevating => self.progress(State::Elevating),
                 Event::Error(e) => {
                     self.push_log(format!("ERROR: {e}"));
                     if self.error.is_none() {
@@ -738,6 +738,14 @@ impl App {
                 }
                 Event::Backend(ev) => self.on_backend(ev),
             }
+        }
+    }
+
+    /// The connection got as far as `state`. Once the user asked to disconnect, it stays "Disconnecting" until
+    /// the session ends: what the helper reports on its way there isn't a step forward.
+    fn progress(&mut self, state: State) {
+        if self.state != State::Disconnecting {
+            self.state = state;
         }
     }
 
@@ -759,8 +767,10 @@ impl App {
                 }
                 self.info.username = username;
                 self.want_attention = true;
+                // the browser's part is over; the helper's follows
+                self.progress(State::Negotiating);
             }
-            BackendEvent::IkeStart { .. } => self.state = State::Negotiating,
+            BackendEvent::IkeStart { .. } => self.progress(State::Negotiating),
             BackendEvent::TunnelUp {
                 ifname,
                 ip,
@@ -777,7 +787,7 @@ impl App {
                 self.info.full_tunnel = full_tunnel;
             }
             BackendEvent::Connected => {
-                self.state = State::Connected;
+                self.progress(State::Connected);
                 self.since = Some(Instant::now());
             }
             BackendEvent::Disconnecting => self.state = State::Disconnecting,

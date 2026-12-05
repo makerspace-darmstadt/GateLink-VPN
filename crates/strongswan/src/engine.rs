@@ -7,6 +7,7 @@ use fgipsec_core::net::IfName;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -88,12 +89,22 @@ impl StrongswanEngine {
 }
 
 impl Engine for StrongswanEngine {
-    fn connect(&mut self, log: &dyn Fn(String)) -> Result<Established, String> {
+    fn connect(&mut self, stop: &AtomicBool, log: &dyn Fn(String)) -> Result<Established, String> {
         loop {
-            let e = match charon::connect(&mut self.vici, &self.params, log) {
+            let e = match charon::connect(&mut self.vici, &self.params, stop, log) {
                 Ok(est) => return Ok(est),
                 Err(e) => e,
             };
+            if stop.load(Ordering::SeqCst) {
+                // charon answers the given-up command on the old connection some time: ending the SA needs a
+                // new one. Without one, stopping charon ends it.
+                if e == crate::vici::STOPPED
+                    && let Ok(v) = Vici::connect(&charon::socket_path())
+                {
+                    self.vici = v;
+                }
+                return Err(e);
+            }
             // another address of the same VPN, only when this one couldn't be reached at all
             let next = self
                 .params

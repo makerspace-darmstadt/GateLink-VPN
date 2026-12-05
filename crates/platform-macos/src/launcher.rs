@@ -7,15 +7,20 @@ use crate::peer;
 use crate::service::{self, State};
 use fgipsec_core::engine::HelperLauncher;
 use fgipsec_core::protocol::BackendRequest;
-use fgipsec_core::session::{Control, Sink, stdout_event};
+use fgipsec_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump};
 use fgipsec_strongswan::charon;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 pub struct Daemon;
+
+/// How long the helper gets for its first line. launchd starts it on the connection and it reports at once; a
+/// socket that launchd holds for a helper it can't start accepts the connection and stays silent for ever.
+const FIRST_LINE: Duration = Duration::from_secs(10);
 
 fn not_installed() -> String {
     fgipsec_core::diag(
@@ -57,7 +62,7 @@ impl HelperLauncher for Daemon {
             }
             Err(e) => return Err(unreachable_helper(&e)),
         };
-        run_on(stream, true, req, control, cancel, send)
+        run_on(stream, true, FIRST_LINE, req, control, cancel, send)
     }
 }
 
@@ -130,19 +135,21 @@ fn helper_ready() -> Result<(), String> {
 fn run_at(
     path: &Path,
     check: bool,
+    first_line: Duration,
     req: &BackendRequest,
     control: &Control,
     cancel: &AtomicBool,
     send: Sink,
 ) -> Result<(), String> {
     let stream = UnixStream::connect(path).map_err(|e| unreachable_helper(&e))?;
-    run_on(stream, check, req, control, cancel, send)
+    run_on(stream, check, first_line, req, control, cancel, send)
 }
 
 /// One session on a connection to the helper.
 fn run_on(
     mut stream: UnixStream,
     check: bool,
+    first_line: Duration,
     req: &BackendRequest,
     control: &Control,
     cancel: &AtomicBool,
@@ -160,13 +167,26 @@ fn run_on(
     if cancel.load(Ordering::SeqCst) {
         control.disconnect();
     }
-    for line in BufReader::new(&stream).lines().map_while(Result::ok) {
-        send(stdout_event(line));
-    }
+    let reader = stream.try_clone().map_err(|e| e.to_string())?;
+    let ended = pump(reader, Some(first_line), cancel, &send);
+    // closing the socket ends a helper that still runs, or that starts later
     control.detach();
-    // how the session ended was reported as an event; the helper closing the socket is the normal end
-    let _ = send;
-    Ok(())
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    match ended {
+        // how the session ended was reported as an event; the helper closing the socket is the normal end
+        Pumped::Ended => Ok(()),
+        Pumped::Abandoned => {
+            send(Event::Log(abandoned_note()));
+            Ok(())
+        }
+        Pumped::NoAnswer => Err(fgipsec_core::diag(
+            "error",
+            "the VPN helper doesn't answer",
+            "macOS didn't start it. That happens when this copy of the app isn't the one the helper was allowed \
+             for, such as a build with another signature",
+            "install the app again from its disk image and start it from the Applications folder",
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -174,6 +194,7 @@ mod tests {
     use super::*;
     use fgipsec_core::protocol::BackendEvent;
     use fgipsec_core::session::Event;
+    use std::io::{BufRead, BufReader};
     use std::os::unix::net::UnixListener;
     use std::sync::{Arc, Mutex};
 
@@ -211,7 +232,16 @@ mod tests {
                 _ => "other".into(),
             });
         });
-        run_at(&path, false, &req, &control, &AtomicBool::new(false), send).unwrap();
+        run_at(
+            &path,
+            false,
+            FIRST_LINE,
+            &req,
+            &control,
+            &AtomicBool::new(false),
+            send,
+        )
+        .unwrap();
         let (request, ctl) = server.join().unwrap();
         assert!(
             request.starts_with('{') && request.contains("gateway"),
@@ -248,12 +278,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A socket that accepts and never answers: what launchd leaves when it can't start the helper.
+    #[test]
+    fn a_helper_that_never_starts_is_an_error_not_an_endless_wait() {
+        let dir = std::env::temp_dir().join(format!("fgs{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s");
+        let _ = std::fs::remove_file(&path);
+        let _listener = UnixListener::bind(&path).unwrap();
+        let req: BackendRequest = fgipsec_core::protocol::sample_request();
+        let e = run_at(
+            &path,
+            false,
+            Duration::from_millis(300),
+            &req,
+            &Control::default(),
+            &AtomicBool::new(false),
+            Arc::new(|_| {}),
+        )
+        .unwrap_err();
+        assert!(e.contains("doesn't answer"), "{e}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn no_socket_means_the_helper_isnt_installed() {
         let req: BackendRequest = fgipsec_core::protocol::sample_request();
         let e = run_at(
             Path::new("/nonexistent/fgipsec.sock"),
             true,
+            FIRST_LINE,
             &req,
             &Control::default(),
             &AtomicBool::new(false),

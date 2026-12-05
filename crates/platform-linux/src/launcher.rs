@@ -3,7 +3,7 @@
 
 use fgipsec_core::engine::HelperLauncher;
 use fgipsec_core::protocol::BackendRequest;
-use fgipsec_core::session::{Control, Event, Sink, stdout_event};
+use fgipsec_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump};
 use fgipsec_strongswan::charon;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
@@ -56,14 +56,19 @@ impl HelperLauncher for Pkexec {
                 }
             }
         });
-        for line in BufReader::new(child.stdout.take().unwrap())
-            .lines()
-            .map_while(Result::ok)
-        {
-            send(stdout_event(line));
+        // no time limit for the first line: the password prompt comes before it
+        let ended = pump(child.stdout.take().unwrap(), None, cancel, &send);
+        control.detach();
+        if ended == Pumped::Abandoned {
+            // the closed stdin ends the helper (or a prompt still open leads to one that exits at once)
+            send(Event::Log(abandoned_note()));
+            std::thread::spawn(move || {
+                let _ = child.wait();
+                let _ = eth.join();
+            });
+            return Ok(());
         }
         let _ = eth.join();
-        control.detach();
         let st = child.wait().map_err(|e| e.to_string())?;
         match st.code() {
             Some(0) => Ok(()),
