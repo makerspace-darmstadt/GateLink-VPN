@@ -1,0 +1,59 @@
+//! Which DNS queries go to the VPN link, set through systemd-resolved's D-Bus API (what `resolvectl domain` and
+//! `resolvectl default-route` do). Full tunnel: all of them. The profile's DNS domains: names under them, and they
+//! complete short names. The VPN's DNS servers themselves reach the
+//! system through charon's resolve plugin and resolvconf(8); this only adds the routing. resolved accepts these calls
+//! from root without asking polkit, so they run before the privilege drop. Without resolved there is nothing to route:
+//! resolvconf then makes the VPN servers the system's servers anyway.
+
+use fgipsec_core::net::DnsName;
+
+#[zbus::proxy(
+    interface = "org.freedesktop.resolve1.Manager",
+    default_service = "org.freedesktop.resolve1",
+    default_path = "/org/freedesktop/resolve1"
+)]
+trait Manager {
+    fn set_link_domains(&self, ifindex: i32, domains: &[(&str, bool)]) -> zbus::Result<()>;
+    fn set_link_default_route(&self, ifindex: i32, enable: bool) -> zbus::Result<()>;
+}
+
+/// The routing-only domain "." : every query.
+pub const ROUTE_ALL: [(&str, bool); 1] = [(".", true)];
+
+/// The link's domains for resolved: the search domains (false: also used to complete short names), and with `all`
+/// the routing-only domain for every query.
+pub fn link_domains(all: bool, domains: &[DnsName]) -> Vec<(&str, bool)> {
+    let search = domains.iter().map(|d| (d.as_str(), false));
+    search.chain(all.then_some(ROUTE_ALL[0])).collect()
+}
+
+/// Send queries for `domains`, or with `all` every query, to interface `ifindex`.
+pub fn route_queries(ifindex: u32, all: bool, domains: &[DnsName]) -> Result<(), String> {
+    let conn = zbus::blocking::Connection::system().map_err(|e| format!("system D-Bus: {e}"))?;
+    let m = ManagerProxyBlocking::new(&conn).map_err(|e| format!("systemd-resolved: {e}"))?;
+    let i = ifindex as i32;
+    m.set_link_domains(i, &link_domains(all, domains))
+        .map_err(|e| format!("systemd-resolved SetLinkDomains: {e}"))?;
+    m.set_link_default_route(i, all)
+        .map_err(|e| format!("systemd-resolved SetLinkDefaultRoute: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_queries_route_to_the_vpn() {
+        assert_eq!(link_domains(true, &[]), [(".", true)]);
+    }
+
+    #[test]
+    fn dns_domains_are_search_domains_of_the_link() {
+        let d: Vec<DnsName> = vec!["corp.example.com".parse().unwrap()];
+        assert_eq!(link_domains(false, &d), [("corp.example.com", false)]);
+        assert_eq!(
+            link_domains(true, &d),
+            [("corp.example.com", false), (".", true)]
+        );
+    }
+}

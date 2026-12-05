@@ -1,0 +1,22 @@
+[package]
+name = "fgipsec-platform-linux"
+description = "Linux plumbing: XFRM interface, routes, systemd-resolved, crash cleanup, privilege drop, pkexec launcher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fgipsec-core.workspace = true
+fgipsec-strongswan.workspace = true
+async-io = "2.6.0"
+futures-util = "0.3.34"
+libc.workspace = true
+netlink-packet-route = "0.33"
+netlink-sys = "0.9"
+rtnetlink = { version = "0.23", default-features = false, features = ["smol_socket"] }
+serde_json.workspace = true
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[lints]
+workspace = true

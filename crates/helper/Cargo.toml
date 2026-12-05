@@ -1,0 +1,28 @@
+[package]
+name = "fgipsec-helper"
+description = "Privileged side: runs the IKE engine and sets up the tunnel (Linux: via pkexec; macOS: as root; Windows: service, later)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+fgipsec-core.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fgipsec-strongswan.workspace = true
+fgipsec-platform-linux.workspace = true
+libc.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+fgipsec-strongswan.workspace = true
+fgipsec-platform-macos.workspace = true
+libc.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
+vec1.workspace = true
+
+[lints]
+workspace = true

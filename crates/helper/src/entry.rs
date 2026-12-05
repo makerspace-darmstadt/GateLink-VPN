@@ -1,0 +1,61 @@
+//! The helper's entry on Linux and macOS: signals, the request on stdin, then stdin as the control channel.
+
+use crate::session::{STOP, VERBOSE, blog, status};
+use fgipsec_core::protocol::{BackendEvent, BackendRequest};
+use std::io::BufRead;
+use std::sync::atomic::Ordering;
+
+extern "C" fn on_signal(_: libc::c_int) {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+/// Entry point for `fgipsec --backend`, run as root: read the request, then run the session with `run`.
+pub fn privileged_main(run: fn(&BackendRequest) -> Result<(), String>) -> i32 {
+    // SAFETY: on_signal only stores to an atomic, which is async-signal-safe; SIG_IGN needs no handler.
+    unsafe {
+        libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGHUP, on_signal as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    }
+    // SAFETY: geteuid has no preconditions and can't fail.
+    if unsafe { libc::geteuid() } != 0 {
+        status(BackendEvent::Error {
+            message: "backend must run as root".into(),
+        });
+        return 1;
+    }
+    let mut first = String::new();
+    if std::io::stdin().read_line(&mut first).unwrap_or(0) == 0 {
+        return 1;
+    }
+    let req: BackendRequest = match serde_json::from_str(&first) {
+        Ok(r) => r,
+        Err(e) => {
+            status(BackendEvent::Error {
+                message: format!("bad backend request: {e}"),
+            });
+            return 1;
+        }
+    };
+    VERBOSE.store(req.verbose, Ordering::Relaxed);
+    std::thread::spawn(|| {
+        for line in std::io::stdin().lock().lines() {
+            match line {
+                Ok(l) if ["disconnect", "quit", "stop"].contains(&l.trim()) => break,
+                Ok(_) => continue,
+                Err(_) => break,
+            }
+        }
+        STOP.store(true, Ordering::SeqCst); // also on EOF: front-end went away
+    });
+    match run(&req) {
+        Ok(()) => 0,
+        Err(e) => {
+            blog(format!("ERROR: {e}"));
+            status(BackendEvent::Error { message: e });
+            status(BackendEvent::Disconnected);
+            1
+        }
+    }
+}

@@ -1,0 +1,34 @@
+//! The privileged side of a connection. It reads one `BackendRequest` as a JSON line on stdin, then treats stdin as a
+//! control channel ("disconnect" or EOF => teardown), and reports progress as `@@{json}` lines on stdout; other lines
+//! are log output (see `fgipsec_core::protocol`).
+//!
+//! `session` is the part every system shares, written against the engine and tunnel traits. `linux` and `macos` are
+//! what each system does around it. Linux: `pkexec <app> --backend` runs it as root, it starts a private charon, and
+//! once the tunnel is up it drops to the user with CAP_NET_ADMIN. macOS: a LaunchDaemon (`daemon`) takes the app's
+//! connection on a socket and runs the session as its child, as root for the whole session, because removing routes
+//! at the end needs root there.
+
+#[cfg(target_os = "macos")]
+mod daemon;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod entry;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+pub mod session;
+
+/// Entry point for `fgipsec --backend`, run as root (Linux: via pkexec).
+#[cfg(target_os = "linux")]
+pub fn privileged_main() -> i32 {
+    entry::privileged_main(linux::run_privileged)
+}
+
+/// Entry point for `fgipsec --backend`, run as root.
+#[cfg(target_os = "macos")]
+pub fn privileged_main() -> i32 {
+    entry::privileged_main(macos::run_privileged)
+}
+
+#[cfg(target_os = "macos")]
+pub use daemon::daemon_main;
