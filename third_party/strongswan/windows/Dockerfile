@@ -3,7 +3,8 @@
 #
 #     docker build -f third_party/strongswan/windows/Dockerfile --target pkg -o target/strongswan-windows third_party/strongswan
 #
-# Result: charon-svc.exe and its DLLs (strongSwan's, OpenSSL's libcrypto). wintun.dll is not in here.
+# Result: charon-svc.exe and its DLLs (strongSwan's, OpenSSL's libcrypto), and their licences. wintun.dll is not
+# in here.
 FROM mstorsjo/llvm-mingw:latest AS openssl
 ARG OPENSSL_VERSION=3.5.10
 ARG OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
@@ -63,6 +64,8 @@ RUN F="-O2 -Wall -Wextra -Wno-unused-parameter -Werror -include config.h -I. -Is
 RUN mkdir -p /pkg && cp src/charon-svc/.libs/charon-svc.exe src/libstrongswan/.libs/libstrongswan-0.dll \
       src/libcharon/.libs/libcharon-0.dll src/libipsec/.libs/libipsec-0.dll src/libcharon/plugins/vici/.libs/libvici-0.dll \
       /opt/win/bin/libcrypto-3-x64.dll /pkg/ \
+ && mkdir /pkg/licenses && cp COPYING /pkg/licenses/strongswan-COPYING.txt && cp LICENSE /pkg/licenses/strongswan-LICENSE.txt \
+ && cp /src/openssl-*/LICENSE.txt /pkg/licenses/openssl-LICENSE.txt \
  && for f in /pkg/*; do echo "$(basename $f): $(llvm-objdump -p $f | grep "DLL Name" | sed "s/.*: //" | tr "\n" " ")"; done
 
 FROM scratch AS pkg

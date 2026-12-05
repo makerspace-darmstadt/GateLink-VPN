@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The installer (MSI), made with wixl by packaging/windows/build.sh from the files it puts into "stage".
+     For all users of the PC; needs an administrator. It registers the service (the system account, started
+     with Windows) and starts it; an uninstall stops and removes it. The service's own data
+     (C:\ProgramData\fgipsec: its log, the run directory) and the Wintun driver stay after an uninstall, as do
+     every user's connections and saved passwords.
+     UpgradeCode never changes: by it a newer version finds and replaces the installed one. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="FG IPsec Client" Language="1033" Version="$(var.Version)"
+           Manufacturer="$(var.Manufacturer)" UpgradeCode="49D1E002-9086-4C77-9FD3-8FC813AE2A61">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="FortiGate IPsec VPN client"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of FG IPsec Client is installed already."/>
+    <Media Id="1" Cabinet="fgipsec.cab" EmbedCab="yes"/>
+    <Icon Id="fgipsec.ico" SourceFile="fgipsec.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="fgipsec.ico"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="FG IPsec Client">
+          <Component Id="App" Guid="832A2DE4-9614-4B49-AD56-57DB9EB2D60D" Win64="yes">
+            <File Id="fgipsec.exe" Source="stage/fgipsec.exe" KeyPath="yes">
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="FG IPsec Client"
+                        WorkingDirectory="INSTALLDIR" Icon="fgipsec.ico" Advertise="yes"/>
+            </File>
+            <ServiceInstall Id="Service" Name="fgipsec" DisplayName="FG IPsec Client"
+                            Description="Sets up the VPN tunnel for the FG IPsec Client app."
+                            Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="--service"/>
+            <ServiceControl Id="ServiceControl" Name="fgipsec" Start="install" Stop="both"
+                            Remove="uninstall" Wait="yes"/>
+          </Component>
+          <Directory Id="StrongswanDir" Name="strongswan">
+            <Component Id="Strongswan" Guid="0DB56256-DFEF-4E2C-87A6-435FEF0D9DAF" Win64="yes">
+              <File Id="charon_svc.exe" Source="stage/strongswan/charon-svc.exe" KeyPath="yes"/>
+              <File Id="libcharon.dll" Source="stage/strongswan/libcharon-0.dll"/>
+              <File Id="libstrongswan.dll" Source="stage/strongswan/libstrongswan-0.dll"/>
+              <File Id="libipsec.dll" Source="stage/strongswan/libipsec-0.dll"/>
+              <File Id="libvici.dll" Source="stage/strongswan/libvici-0.dll"/>
+              <File Id="libcrypto.dll" Source="stage/strongswan/libcrypto-3-x64.dll"/>
+            </Component>
+            <Component Id="Wintun" Guid="954B2997-F396-4419-AB41-EF03AD27E160" Win64="yes">
+              <File Id="wintun.dll" Source="stage/strongswan/wintun.dll" KeyPath="yes"/>
+            </Component>
+          </Directory>
+          <Directory Id="LicensesDir" Name="licenses">
+            <Component Id="Licenses" Guid="16D4F938-3E68-4D27-9E0B-54CD9E424AE2" Win64="yes">
+              <File Id="LICENSE_MIT" Source="stage/licenses/LICENSE-MIT.txt" KeyPath="yes"/>
+              <File Id="LICENSE_APACHE" Source="stage/licenses/LICENSE-APACHE.txt"/>
+              <File Id="strongswan_COPYING" Source="stage/licenses/strongswan-COPYING.txt"/>
+              <File Id="strongswan_LICENSE" Source="stage/licenses/strongswan-LICENSE.txt"/>
+              <File Id="strongswan_changes" Source="stage/licenses/strongswan-changes.md"/>
+              <File Id="openssl_LICENSE" Source="stage/licenses/openssl-LICENSE.txt"/>
+              <File Id="wintun_LICENSE" Source="stage/licenses/wintun-LICENSE.txt"/>
+              <File Id="IBM_Plex_OFL" Source="stage/licenses/IBM-Plex-OFL.txt"/>
+              <File Id="Lucide_LICENSE" Source="stage/licenses/Lucide-LICENSE.txt"/>
+              <File Id="NotoEmoji_OFL" Source="stage/licenses/NotoEmoji-OFL.txt"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="FG IPsec Client" Level="1">
+      <ComponentRef Id="App"/>
+      <ComponentRef Id="Strongswan"/>
+      <ComponentRef Id="Wintun"/>
+      <ComponentRef Id="Licenses"/>
+    </Feature>
+  </Product>
+</Wix>
