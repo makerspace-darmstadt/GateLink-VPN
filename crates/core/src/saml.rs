@@ -2,7 +2,8 @@
 //!
 //! ```text
 //!   POST https://<gw>:<ike_saml_port>/saml_login?   UID=<uid>&REDIRECT_PORT=<p>
-//!   -> window.location="<IdP URL>"  -> user logs in in the browser
+//!   -> 303 with a Location header (FortiOS 8), or a page with window.location="<start URL>" (older)
+//!   -> the browser opens that address, the user logs in at the identity provider
 //!   -> FortiGate redirects the browser to http://127.0.0.1:<p>/?...tokenid=<T>&...&username=<U>
 //! ```
 
@@ -184,6 +185,25 @@ pub fn js_redirect(html: &str) -> Option<String> {
         .map(|(u, _)| u.to_string())
 }
 
+/// Where the FortiGate's answer to `/saml_login?` sends the browser: the Location header of a redirect
+/// (FortiOS 8.0 answers 303), or else the page's script redirect.
+pub fn start_from_answer(head: &str, body: &str) -> Option<String> {
+    let mut lines = head.lines();
+    let redirect = lines
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .is_some_and(|code| code.starts_with('3'));
+    let location = lines
+        .filter_map(|l| l.split_once(':'))
+        .find(|(name, _)| name.trim().eq_ignore_ascii_case("location"))
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    match (redirect, location) {
+        (true, Some(l)) => Some(l),
+        _ => js_redirect(body),
+    }
+}
+
 /// Given the FortiGate's SSO start page: the identity provider URL it only redirects to by script, when the browser can
 /// go there directly. Not when the page sets a cookie (the FortiGate would need it back when the IdP posts the answer)
 /// or the target isn't https.
@@ -308,7 +328,7 @@ pub fn login(
         Ok(r) => r.map_err(|e| port_error(p, &e))?,
     };
     let html = String::from_utf8_lossy(&html);
-    let start = js_redirect(&html).ok_or_else(|| {
+    let start = start_from_answer(&head, &html).ok_or_else(|| {
         port_error(
             p,
             &format!(
@@ -594,6 +614,26 @@ mod tests {
             t0.elapsed()
         );
         drop(l);
+    }
+
+    #[test]
+    fn a_redirect_answer_gives_its_location() {
+        // FortiOS 8.0.3
+        let head =
+            "HTTP/1.1 303 See Other\r\nServer: x\r\nlocation:  /saml?abc123 \r\nContent-Length: 0";
+        assert_eq!(start_from_answer(head, "").as_deref(), Some("/saml?abc123"));
+        // a redirect without a target is not an answer
+        assert_eq!(
+            start_from_answer("HTTP/1.1 303 See Other\r\nServer: x", ""),
+            None
+        );
+        // a Location header on a page that isn't a redirect is ignored; the script decides
+        let page = "<script>window.location=\"/saml?x=1\";</script>";
+        assert_eq!(
+            start_from_answer("HTTP/1.1 200 OK\r\nLocation: /other", page).as_deref(),
+            Some("/saml?x=1")
+        );
+        assert_eq!(start_from_answer("HTTP/1.1 404 Not Found", "nothing"), None);
     }
 
     #[test]
