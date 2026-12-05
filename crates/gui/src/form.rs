@@ -396,19 +396,31 @@ pub fn text_field<V>(
         edit = edit.font(egui::TextStyle::Monospace);
     }
     let t = crate::theme::tokens(ui);
+    // an inline field is as tall as its text, not as a button: the line below sits right under the text
+    let mut inline_row = None;
     if let Some(size) = look.inline {
         let (font, color) = if size >= 20.0 {
             (crate::theme::strong_font(ui.ctx(), size), t.text)
         } else {
             (egui::FontId::proportional(size), t.weak)
         };
+        inline_row = Some(ui.fonts_mut(|f| f.row_height(&font)));
         edit = edit
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
             .font(font)
             .text_color(color);
     }
-    let r = keep_selection_on_right_click(ui, field_id(&key), |ui| ui.add(edit));
+    let r = keep_selection_on_right_click(ui, field_id(&key), |ui| match inline_row {
+        Some(row) => {
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = row;
+                ui.add(edit)
+            })
+            .inner
+        }
+        None => ui.add(edit),
+    });
     edit_menu(&r, &text, false);
     let r = crate::theme::labelled(r, key.1.label());
     if look.inline.is_some() {

@@ -2027,3 +2027,29 @@ fn the_log_fills_its_panel_down_to_the_last_line() {
     assert!(top < 320.0, "the panel grew: its header is at {top}");
     check(&nodes, "after making it taller");
 }
+
+#[test]
+fn the_description_field_is_as_tall_as_its_text() {
+    let _t = TempConfig::new();
+    let mut app = app_with(&MemoryStore::default());
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    for _ in 0..3 {
+        app_frame(&ctx, &mut app, vec![]);
+    }
+    let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
+    let height = |field: Field| {
+        nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::TextInput && n.label() == Some(field.label()))
+            .and_then(|(_, n)| n.bounds())
+            .map(|b| b.height())
+            .unwrap_or_else(|| panic!("no {} field", field.label()))
+    };
+    // the line that marks it as editable is drawn under the field: a field as tall as a button put it far
+    // below the small text
+    let d = height(Field::Description);
+    assert!((14.0..24.0).contains(&d), "description: {d}");
+    let n = height(Field::Name);
+    assert!((24.0..40.0).contains(&n), "name: {n}");
+}
