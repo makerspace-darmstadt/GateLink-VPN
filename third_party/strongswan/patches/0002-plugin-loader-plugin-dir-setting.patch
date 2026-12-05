@@ -1,0 +1,19 @@
+plugin loader: setting for the plugin directory
+
+The directory plugins are loaded from is fixed when strongSwan is built. With <daemon>.plugin_dir a copy that
+was moved, such as the one inside the macOS app bundle, names where its plugins are now. Default: the
+directory it was built for, as before.
+
+--- a/src/libstrongswan/plugins/plugin_loader.c	2026-12-05 01:38:02
++++ b/src/libstrongswan/plugins/plugin_loader.c	2026-12-05 01:38:02
+@@ -1307,6 +1307,10 @@
+ #ifdef PLUGINDIR
+ 	default_path = PLUGINDIR;
+ #endif /* PLUGINDIR */
++	/* a copy of strongSwan that was moved, such as one inside an app bundle,
++	 * names the directory its plugins are in now */
++	default_path = lib->settings->get_str(lib->settings, "%s.plugin_dir",
++										  default_path, lib->ns);
+ 
+ 	plugins = modular_pluginlist(list);
+ 
