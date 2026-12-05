@@ -1,0 +1,112 @@
+//! The Windows secret store: generic credentials in the user's Credential Manager ("Windows Credentials"). One
+//! per profile and kind, found by its target name; the comment is the label the app gives it.
+//!
+//! Windows encrypts them for the user's account. Any program the user runs can read them, as with every
+//! credential in Credential Manager.
+
+use super::{Kind, SecretStore};
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
+use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
+use windows_sys::Win32::Security::Credentials::{
+    CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW,
+    CredWriteW,
+};
+
+const SERVICE: &str = "FG IPsec Client";
+/// What Windows takes as one credential's secret (CRED_MAX_CREDENTIAL_BLOB_SIZE).
+const MAX: usize = 5 * 512;
+
+pub struct CredentialStore;
+
+fn wide(s: &str) -> Vec<u16> {
+    OsStr::new(s).encode_wide().chain(Some(0)).collect()
+}
+
+fn target(profile_id: &str, kind: Kind) -> Vec<u16> {
+    wide(&format!("{SERVICE}/{profile_id}/{}", kind.attr()))
+}
+
+fn last(what: &str) -> String {
+    // SAFETY: no preconditions
+    format!("Credential Manager: {what}: Windows error {}", unsafe {
+        GetLastError()
+    })
+}
+
+fn delete(target: &[u16]) -> Result<(), String> {
+    // SAFETY: a NUL-terminated name
+    if unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) } != 0 {
+        return Ok(());
+    }
+    // SAFETY: no preconditions
+    match unsafe { GetLastError() } {
+        ERROR_NOT_FOUND => Ok(()),
+        _ => Err(last("deleting")),
+    }
+}
+
+impl SecretStore for CredentialStore {
+    fn get(&self, profile_id: &str, kind: Kind) -> Result<Option<String>, String> {
+        let target = target(profile_id, kind);
+        let mut cred: *mut CREDENTIALW = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated name and a valid out-pointer; the result is freed below
+        if unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred) } == 0 {
+            // SAFETY: no preconditions
+            return match unsafe { GetLastError() } {
+                ERROR_NOT_FOUND => Ok(None),
+                _ => Err(last("reading")),
+            };
+        }
+        // SAFETY: Windows returned a credential whose blob is `CredentialBlobSize` bytes; copied before the free
+        let bytes = unsafe {
+            let c = &*cred;
+            let b = if c.CredentialBlob.is_null() {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec()
+            };
+            CredFree(cred.cast());
+            b
+        };
+        String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| "the credential isn't text".into())
+    }
+
+    fn set(&self, profile_id: &str, kind: Kind, label: &str, secret: &str) -> Result<(), String> {
+        let mut target = target(profile_id, kind);
+        if secret.is_empty() {
+            return delete(&target);
+        }
+        if secret.len() > MAX {
+            return Err(format!(
+                "Credential Manager takes {MAX} bytes at most, this has {}",
+                secret.len()
+            ));
+        }
+        let mut comment = wide(label);
+        let mut user = wide(SERVICE);
+        // SAFETY: plain data, all zero is valid
+        let mut c: CREDENTIALW = unsafe { std::mem::zeroed() };
+        c.Type = CRED_TYPE_GENERIC;
+        c.TargetName = target.as_mut_ptr();
+        c.Comment = comment.as_mut_ptr();
+        c.UserName = user.as_mut_ptr();
+        c.CredentialBlobSize = secret.len() as u32;
+        c.CredentialBlob = secret.as_ptr().cast_mut();
+        // on this PC only: not carried to other PCs with a roaming profile
+        c.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        // SAFETY: every pointer in the structure outlives the call; Windows copies and doesn't write to them
+        if unsafe { CredWriteW(&c, 0) } == 0 {
+            return Err(last("saving"));
+        }
+        Ok(())
+    }
+
+    fn delete_profile(&self, profile_id: &str) -> Result<(), String> {
+        [Kind::Psk, Kind::Password, Kind::Ppk]
+            .into_iter()
+            .try_for_each(|k| delete(&target(profile_id, k)))
+    }
+}

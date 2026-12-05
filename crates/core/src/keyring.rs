@@ -14,7 +14,13 @@ pub enum Kind {
 
 impl Kind {
     /// value of the `kind` item attribute
-    #[cfg(any(test, feature = "testing", target_os = "linux", target_os = "macos"))]
+    #[cfg(any(
+        test,
+        feature = "testing",
+        target_os = "linux",
+        target_os = "macos",
+        windows
+    ))]
     fn attr(self) -> &'static str {
         match self {
             Kind::Psk => "psk",
@@ -309,8 +315,13 @@ mod keychain;
 #[cfg(target_os = "macos")]
 pub use keychain::KeychainStore;
 
-/// This system's secret store: the Secret Service on Linux, the login keychain on macOS. May show the system's
-/// unlock prompt.
+#[cfg(windows)]
+mod credman;
+#[cfg(windows)]
+pub use credman::CredentialStore;
+
+/// This system's secret store: the Secret Service on Linux, the login keychain on macOS, Credential Manager on
+/// Windows. May show the system's unlock prompt.
 pub fn system_store() -> Result<Box<dyn SecretStore>, Unavailable> {
     #[cfg(target_os = "linux")]
     {
@@ -320,7 +331,11 @@ pub fn system_store() -> Result<Box<dyn SecretStore>, Unavailable> {
     {
         Ok(Box::new(KeychainStore))
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        Ok(Box::new(CredentialStore))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         Err(Unavailable::Unsupported)
     }
