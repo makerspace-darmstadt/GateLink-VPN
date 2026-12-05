@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- What pkexec asks when the app starts its helper (pkexec /usr/bin/fgipsec with the backend flag). An
+     administrator's password every time, never remembered: the helper runs as root until the tunnel is up. -->
+<policyconfig>
+  <vendor>FG IPsec Client</vendor>
+  <action id="org.fgipsec.helper">
+    <description>Set up a VPN tunnel</description>
+    <message>Authentication is required to set up the VPN tunnel</message>
+    <icon_name>fgipsec</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/fgipsec</annotate>
+  </action>
+</policyconfig>
