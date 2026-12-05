@@ -542,6 +542,7 @@ mod tests {
         let mut p = cfg.profiles[0].clone();
         p.fg().gateway = Some("vpn.example.com".parse().unwrap());
         p.fg().gateway_auth.method = GatewayAuthMethod::Psk;
+        p.fg().sso.enabled = true;
         p.psk = "k".into();
         (cfg, p)
     }

@@ -35,8 +35,7 @@ pub const TCP_PORT_500: &str = "The TCP port can't be 500: that port is for IKE 
 pub const TOO_MANY_BACKUPS: &str = "At most 4 backup gateways.";
 pub const PPK_NEEDS_ID: &str =
     "The post-quantum pre-shared key needs its identity: the gateway finds the key by it.";
-pub const CERT_NEEDS_NAME: &str =
-    "A gateway is an IP address, so enter the name on the certificate.";
+pub const CERT_NEEDS_NAME: &str = "A gateway is an IP address, but a certificate names a host: enter the gateway's name instead, or use a pre-shared key.";
 
 const RNG_FAILED: &str = "the system random number generator works";
 
@@ -432,7 +431,7 @@ impl Default for Profile {
 impl Default for Sso {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             port: Port::new(443).expect("nonzero"),
             open_browser: true,
             verify_cert: true,
