@@ -10,7 +10,11 @@ use crate::net::{
 use crate::net::{DnsName, Ipv6Net, PpkId, Transport};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+fn yes() -> bool {
+    true
+}
 use vec1::Vec1;
 
 /// The EAP identity: the FortiClient UID with SSO, the username otherwise.
@@ -156,8 +160,14 @@ pub struct BackendRequest {
     #[serde(default)]
     pub ipv6: bool,
     pub set_dns: bool,
+    /// the DNS servers to use instead of the gateway's; empty: the gateway's
+    #[serde(default)]
+    pub dns_servers: Vec<IpAddr>,
     #[serde(default)]
     pub dns_domains: Vec<DnsName>,
+    /// also use the domains the gateway pushes
+    #[serde(default = "yes")]
+    pub pushed_dns_domains: bool,
     /// post-quantum pre-shared key (RFC 8784); None: not used
     #[serde(default)]
     pub ppk: Option<PpkRequest>,
@@ -299,7 +309,9 @@ pub fn sample_request() -> BackendRequest {
         block_ipv6: true,
         ipv6: true,
         set_dns: true,
+        dns_servers: vec![],
         dns_domains: vec!["corp.example.com".parse().unwrap()],
+        pushed_dns_domains: true,
         ppk: None,
         verbose: false,
     }

@@ -32,8 +32,10 @@ pub(crate) fn run_privileged(r: &BackendRequest) -> Result<(), String> {
     };
     // before charon starts, so it runs in the scope too
     systemd::guard(&ifname)?;
-    let dns_name = r
-        .set_dns
+    // charon asks the gateway for its DNS servers and hands them to the system; with servers of the profile's own
+    // it doesn't ask, and the tunnel device gets those instead
+    let gateway_dns = r.set_dns && r.dns_servers.is_empty();
+    let dns_name = gateway_dns
         .then(|| charon::resolvconf_name(&ifname, charon::resolvconf_target().as_deref()));
     let conf = charon::write_config(&charon::config_for(
         binary,
@@ -47,7 +49,7 @@ pub(crate) fn run_privileged(r: &BackendRequest) -> Result<(), String> {
     });
     let params = ConnParams::from_request(r)?;
     // charon must be started from this (the main) thread: it gets SIGTERM when this thread ends
-    let mut engine = StrongswanEngine::start(binary, &conf, params, r.set_dns, blog)?;
+    let mut engine = StrongswanEngine::start(binary, &conf, params, gateway_dns, blog)?;
     let result = tunnel_session(r, ifname, &mut engine);
     // SIGTERM so charon removes its SAs and policies; the kept CAP_KILL allows this after the privilege drop too
     engine.stop(Duration::from_secs(5));
@@ -67,7 +69,9 @@ fn tunnel_session(
         routes: r.routes.overrides(),
         block_ipv6: r.block_ipv6,
         set_dns: r.set_dns,
+        dns_servers: r.dns_servers.clone(),
         dns_domains: r.dns_domains.clone(),
+        pushed_dns_domains: r.pushed_dns_domains,
     };
     let mut tun = match r.transport {
         Transport::Udp => Tunnel::create(&opts, &bdbg)?,

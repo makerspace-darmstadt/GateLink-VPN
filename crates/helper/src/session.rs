@@ -64,7 +64,7 @@ fn up_and_wait(
     opts: &TunnelOpts,
     after_up: &dyn Fn() -> Result<(), String>,
 ) -> Result<(), String> {
-    let est = engine.connect(&blog)?;
+    let mut est = engine.connect(&blog)?;
     blog(format!(
         "IKE SA + child SA established: ip {} traffic selectors [{}]{}",
         est.vip,
@@ -106,7 +106,20 @@ fn up_and_wait(
     if STOP.load(Ordering::SeqCst) {
         return Ok(());
     }
-    // the domains the gateway pushed join the profile's: the device gets one list
+    // the profile's own DNS servers take the place of the gateway's
+    if opts.set_dns && !opts.dns_servers.is_empty() {
+        blog(format!(
+            "DNS servers from the profile: [{}]{}",
+            nets(&opts.dns_servers),
+            if est.dns.is_empty() {
+                String::new()
+            } else {
+                format!(" (not used: the gateway's [{}])", nets(&est.dns))
+            }
+        ));
+        est.dns = opts.dns_servers.clone();
+    }
+    // the domains the gateway pushed join the profile's, unless the profile has its own: the device gets one list
     let merged;
     let opts = if est.dns_domains.is_empty() {
         opts
@@ -119,17 +132,23 @@ fn up_and_wait(
                     .map(|d| d.as_str())
                     .collect::<Vec<_>>()
             ),
-            if opts.set_dns {
-                ""
-            } else {
+            if !opts.set_dns {
                 " (not used: the profile leaves DNS alone)"
+            } else if !opts.pushed_dns_domains {
+                " (not used: the profile has its own DNS settings)"
+            } else {
+                ""
             }
         ));
-        merged = TunnelOpts {
-            dns_domains: est.match_domains(&opts.dns_domains),
-            ..opts.clone()
-        };
-        &merged
+        if opts.pushed_dns_domains {
+            merged = TunnelOpts {
+                dns_domains: est.match_domains(&opts.dns_domains),
+                ..opts.clone()
+            };
+            &merged
+        } else {
+            opts
+        }
     };
     tun.configure(&est, opts, &bdbg)?;
     status(BackendEvent::TunnelUp {
@@ -264,6 +283,8 @@ mod tests {
             block_ipv6: true,
             set_dns: true,
             dns_domains: vec![],
+            dns_servers: vec![],
+            pushed_dns_domains: true,
         }
     }
 
@@ -312,6 +333,29 @@ mod tests {
         };
         run(&mut engine, &mut tun, &o, &|| Ok(())).unwrap();
         seen.take()
+    }
+
+    #[test]
+    fn a_profile_with_its_own_dns_settings_ignores_the_gateways_domains() {
+        let mut engine = FakeEngine {
+            calls: Calls::default(),
+            connect: Ok(()),
+            domains: vec!["lab.example.com"],
+        };
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let mut tun = FakeTunnel {
+            calls: Calls::default(),
+            configure: Ok(()),
+            routes: vec![],
+            domains: seen.clone(),
+        };
+        let o = TunnelOpts {
+            dns_domains: vec!["corp.example.com".parse().unwrap()],
+            pushed_dns_domains: false,
+            ..opts()
+        };
+        run(&mut engine, &mut tun, &o, &|| Ok(())).unwrap();
+        assert_eq!(seen.take(), ["corp.example.com"]);
     }
 
     #[test]

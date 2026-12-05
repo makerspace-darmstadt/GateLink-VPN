@@ -147,6 +147,23 @@ impl TunnelDevice for Tunnel {
             }
         }
         self.routes = routes;
+        if o.set_dns && !o.dns_servers.is_empty() {
+            log(format!(
+                "DNS servers {} on {}",
+                o.dns_servers
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                o.ifname
+            ));
+            // only systemd-resolved takes servers for one interface from us
+            if let Err(e) = resolved::set_servers(self.index.get(), &o.dns_servers) {
+                log(format!(
+                    "WARNING: the profile's DNS servers are not used, this needs systemd-resolved: {e}"
+                ));
+            }
+        }
         if o.set_dns && (self.full || !o.dns_domains.is_empty()) {
             // a DNS failure leaves a working tunnel: warn, don't fail
             if let Err(e) = resolved::route_queries(self.index.get(), self.full, &o.dns_domains) {
@@ -213,6 +230,8 @@ mod tests {
             block_ipv6: true,
             set_dns: false,
             dns_domains: vec![],
+            dns_servers: vec![],
+            pushed_dns_domains: true,
         }
     }
 

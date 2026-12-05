@@ -14,6 +14,8 @@ use fgipsec_core::net::DnsName;
 )]
 trait Manager {
     fn set_link_domains(&self, ifindex: i32, domains: &[(&str, bool)]) -> zbus::Result<()>;
+    #[zbus(name = "SetLinkDNS")]
+    fn set_link_dns(&self, ifindex: i32, addresses: &[(i32, Vec<u8>)]) -> zbus::Result<()>;
     fn set_link_default_route(&self, ifindex: i32, enable: bool) -> zbus::Result<()>;
 }
 
@@ -25,6 +27,24 @@ pub const ROUTE_ALL: [(&str, bool); 1] = [(".", true)];
 pub fn link_domains(all: bool, domains: &[DnsName]) -> Vec<(&str, bool)> {
     let search = domains.iter().map(|d| (d.as_str(), false));
     search.chain(all.then_some(ROUTE_ALL[0])).collect()
+}
+
+/// A DNS server as resolved takes it: the address family (AF_INET 2, AF_INET6 10) and the address bytes.
+pub fn link_server(ip: &std::net::IpAddr) -> (i32, Vec<u8>) {
+    match ip {
+        std::net::IpAddr::V4(a) => (2, a.octets().to_vec()),
+        std::net::IpAddr::V6(a) => (10, a.octets().to_vec()),
+    }
+}
+
+/// Make `servers` the DNS servers of interface `ifindex` (what `resolvectl dns` does). They go when the interface
+/// does.
+pub fn set_servers(ifindex: u32, servers: &[std::net::IpAddr]) -> Result<(), String> {
+    let conn = zbus::blocking::Connection::system().map_err(|e| format!("system D-Bus: {e}"))?;
+    let m = ManagerProxyBlocking::new(&conn).map_err(|e| format!("systemd-resolved: {e}"))?;
+    let list: Vec<_> = servers.iter().map(link_server).collect();
+    m.set_link_dns(ifindex as i32, &list)
+        .map_err(|e| format!("systemd-resolved SetLinkDNS: {e}"))
 }
 
 /// Send queries for `domains`, or with `all` every query, to interface `ifindex`.
@@ -41,6 +61,19 @@ pub fn route_queries(ifindex: u32, all: bool, domains: &[DnsName]) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn servers_go_to_resolved_as_family_and_bytes() {
+        assert_eq!(
+            link_server(&"10.0.0.53".parse().unwrap()),
+            (2, vec![10, 0, 0, 53])
+        );
+        let (family, bytes) = link_server(&"fd00::53".parse().unwrap());
+        assert_eq!(
+            (family, bytes.len(), bytes[0], bytes[15]),
+            (10, 16, 0xfd, 0x53)
+        );
+    }
 
     #[test]
     fn all_queries_route_to_the_vpn() {

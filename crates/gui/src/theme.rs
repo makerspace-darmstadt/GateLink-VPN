@@ -443,8 +443,8 @@ pub fn ticking(ui: &mut Ui, value: &str, template: &str, size: f32) -> egui::Res
 pub enum Tone {
     /// the main action: filled in the text colour
     Primary,
-    /// stopping or removing something: outline, red text
-    Danger,
+    /// ending what is running (Disconnect): filled in the accent colour, as easy to find as the main action
+    Accent,
     /// a dialog's destructive confirm: red fill
     DangerFill,
     /// anything else: outline
@@ -494,11 +494,7 @@ fn button_look(
             t.danger_button.lerp_to_gamma(Color32::BLACK, k),
             t.danger_button,
         ),
-        Tone::Danger => (
-            t.danger,
-            t.surface.lerp_to_gamma(t.danger_line, k * 0.6),
-            t.danger_line,
-        ),
+        Tone::Accent => (t.surface, t.focus.lerp_to_gamma(t.surface, k), t.focus),
         Tone::Plain => (
             t.text,
             t.surface.lerp_to_gamma(t.text, k * 0.6),

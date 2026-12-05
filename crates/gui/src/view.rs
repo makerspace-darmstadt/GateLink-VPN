@@ -729,12 +729,12 @@ impl App {
                             }
                         }
                         State::Connected => {
-                            if theme::action(ui, true, Tone::Danger, "Disconnect").clicked() {
+                            if theme::action(ui, true, Tone::Accent, "Disconnect").clicked() {
                                 self.disconnect();
                             }
                         }
                         State::Disconnecting => {
-                            theme::action(ui, false, Tone::Danger, "Disconnect");
+                            theme::action(ui, false, Tone::Accent, "Disconnect");
                         }
                         _ => {
                             if theme::action(ui, true, Tone::Plain, "Cancel").clicked() {
@@ -1745,10 +1745,10 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
         || ppk_marked;
     theme::fold_card(ui, "Phase 1", &p1, p1_marked, |ui| {
         proposal_rows(ui, "p1", &mut p.ike.proposals, true);
-        form::warning_slot(
-            ui,
-            p.ike.proposals.is_empty().then_some(config::NO_P1_PROPOSAL),
-        );
+        // no line kept free here: removing the last proposal moves what is below anyway
+        if p.ike.proposals.is_empty() {
+            form::warning_slot(ui, Some(config::NO_P1_PROPOSAL));
+        }
         ui.label(theme::caption(ui, "DH Group"));
         dh_checkboxes(ui, &mut p.ike.dh_groups);
         form::warning_slot(
@@ -1827,10 +1827,9 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
         p.esp.proposals.is_empty(),
         |ui| {
             proposal_rows(ui, "p2", &mut p.esp.proposals, false);
-            form::warning_slot(
-                ui,
-                p.esp.proposals.is_empty().then_some(config::NO_P2_PROPOSAL),
-            );
+            if p.esp.proposals.is_empty() {
+                form::warning_slot(ui, Some(config::NO_P2_PROPOSAL));
+            }
             ui.checkbox(
                 &mut p.esp.pfs,
                 "Perfect Forward Secrecy: a new key exchange with the Phase 1 groups at each rekey",
@@ -1845,7 +1844,8 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
     };
     let custom = p.network.route_mode == RouteMode::Custom;
     let net_marked = (!tcp && has(drafts, &[Field::IfName]))
-        || (p.network.set_dns && has(drafts, &[Field::DnsDomains]))
+        || (p.network.dns_mode == DnsMode::Custom
+            && has(drafts, &[Field::DnsServers, Field::DnsDomains]))
         || (custom && (p.network.custom_routes.is_empty() || has(drafts, &[Field::CustomRoutes])));
     theme::fold_card(
         ui,
@@ -1873,73 +1873,112 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
                 );
             });
             if p.network.route_mode == RouteMode::Custom {
-                ui.horizontal(|ui| {
-                    ui.add_space(26.0);
-                    ui.vertical(|ui| {
-                        let look = Look {
-                            multiline: true,
-                            width: Some(320.0),
-                            monospace: true,
-                            ..Look::hint("10.0.0.0/8\n192.168.10.0/24")
-                        };
-                        form::text_field(
-                            ui,
-                            drafts,
-                            key(Field::CustomRoutes),
-                            &mut p.network.custom_routes,
-                            look,
-                            |v| {
-                                v.iter()
-                                    .map(ToString::to_string)
-                                    .collect::<Vec<_>>()
-                                    .join("\n")
-                            },
-                            Ipv4Net::parse_list,
-                        );
-                        // the text's own error first, else "enter at least one", in the one slot
-                        let empty = p
-                            .network
-                            .custom_routes
-                            .is_empty()
-                            .then_some(config::NO_ROUTES);
-                        form::warning_slot(ui, drafts.error(&key(Field::CustomRoutes)).or(empty));
-                    });
-                });
+                let look = Look {
+                    multiline: true,
+                    width: Some(320.0),
+                    monospace: true,
+                    ..Look::hint("10.0.0.0/8\n192.168.10.0/24")
+                };
+                form::text_field(
+                    ui,
+                    drafts,
+                    key(Field::CustomRoutes),
+                    &mut p.network.custom_routes,
+                    look,
+                    |v| {
+                        v.iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    },
+                    Ipv4Net::parse_list,
+                );
+                // the text's own error first, else "enter at least one", in the one slot
+                let empty = p
+                    .network
+                    .custom_routes
+                    .is_empty()
+                    .then_some(config::NO_ROUTES);
+                form::warning_slot(ui, drafts.error(&key(Field::CustomRoutes)).or(empty));
             }
-            ui.checkbox(
-                &mut p.network.set_dns,
-                "Use DNS servers from the VPN (systemd-resolved)",
-            );
-            if p.network.set_dns {
-                ui.horizontal(|ui| {
-                    ui.add_space(26.0);
-                    ui.vertical(|ui| {
-                        ui.label(theme::caption(ui, Field::DnsDomains.label()));
-                        form::text_field(
-                            ui,
-                            drafts,
-                            key(Field::DnsDomains),
-                            &mut p.network.dns_domains,
-                            Look {
-                                multiline: true,
-                                width: Some(320.0),
-                                monospace: true,
-                                ..Look::hint("corp.example.com")
-                            },
-                            |v| {
-                                v.iter()
-                                    .map(DnsName::as_str)
-                                    .collect::<Vec<_>>()
-                                    .join("\n")
-                            },
-                            DnsName::parse_list,
-                        );
-                        form::slot(
-                            ui,
-                            drafts.error(&key(Field::DnsDomains)),
-                            "Names under these domains are looked up through the VPN, also when only some networks are routed. They complete short names too.",
-                        );
-                    });
+            ui.label(theme::caption(ui, "DNS"));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = CHOICE_GAP;
+                ui.radio_value(
+                    &mut p.network.dns_mode,
+                    DnsMode::Gateway,
+                    "As pushed by the FortiGate",
+                )
+                .on_hover_text("The FortiGate's DNS servers, for the domains it names; for every name while all traffic goes through the VPN.");
+                ui.radio_value(&mut p.network.dns_mode, DnsMode::Custom, "Custom:")
+                    .on_hover_text("Your own DNS servers and domains. Domains the FortiGate pushes aren't used.");
+                ui.radio_value(
+                    &mut p.network.dns_mode,
+                    DnsMode::Off,
+                    "Don't use the VPN's DNS",
+                )
+                .on_hover_text("The system's DNS settings stay as they are.");
+            });
+            if p.network.dns_mode == DnsMode::Custom {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = FIELD_GAP;
+                    form::column_help(
+                        ui,
+                        320.0,
+                        Field::DnsServers.label(),
+                        "Leave empty to use the FortiGate's.",
+                        |ui| {
+                            form::text_field(
+                                ui,
+                                drafts,
+                                key(Field::DnsServers),
+                                &mut p.network.dns_servers,
+                                Look {
+                                    multiline: true,
+                                    width: Some(320.0),
+                                    monospace: true,
+                                    ..Look::hint("10.0.0.53")
+                                },
+                                |v| {
+                                    v.iter()
+                                        .map(ToString::to_string)
+                                        .collect::<Vec<_>>()
+                                        .join("\n")
+                                },
+                                config::Network::parse_dns_servers,
+                            );
+                            ((), drafts.error(&key(Field::DnsServers)).map(str::to_owned))
+                        },
+                    );
+                    form::column_help(
+                        ui,
+                        320.0,
+                        Field::DnsDomains.label(),
+                        "Names under these are looked up through the VPN.",
+                        |ui| {
+                            form::text_field(
+                                ui,
+                                drafts,
+                                key(Field::DnsDomains),
+                                &mut p.network.dns_domains,
+                                Look {
+                                    multiline: true,
+                                    width: Some(320.0),
+                                    monospace: true,
+                                    ..Look::hint("corp.example.com")
+                                },
+                                |v| {
+                                    v.iter()
+                                        .map(DnsName::as_str)
+                                        .collect::<Vec<_>>()
+                                        .join("\n")
+                                },
+                                DnsName::parse_list,
+                            )
+                            .on_hover_text("Names under these domains are looked up through the VPN, also when only some networks are routed. They complete short names too.");
+                            ((), drafts.error(&key(Field::DnsDomains)).map(str::to_owned))
+                        },
+                    );
                 });
             }
             ui.checkbox(

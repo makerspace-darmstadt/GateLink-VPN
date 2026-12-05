@@ -121,9 +121,13 @@ pub struct TunnelOpts {
     pub routes: Option<Vec<Ipv4Net>>,
     pub block_ipv6: bool,
     pub set_dns: bool,
-    /// names to look up through the VPN's DNS servers, and to complete short names with: the profile's; the
-    /// session adds those the gateway pushed (`Established::match_domains`) before the device is configured
+    /// the DNS servers to use instead of the gateway's; empty: the gateway's
+    pub dns_servers: Vec<IpAddr>,
+    /// names to look up through the VPN's DNS servers, and to complete short names with: the profile's; with
+    /// `pushed_dns_domains` the session adds those the gateway pushed (`Established::match_domains`) before the
+    /// device is configured
     pub dns_domains: Vec<DnsName>,
+    pub pushed_dns_domains: bool,
 }
 
 /// The tunnel device with its address, routes and DNS routing. Runs in the privileged helper. Creating it is the

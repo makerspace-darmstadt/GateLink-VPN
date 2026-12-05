@@ -15,6 +15,7 @@ use crate::net::{DnsName, PpkId, Transport};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
+use std::net::IpAddr;
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -142,6 +143,18 @@ pub enum RouteMode {
     Full,
     /// Only the networks listed in `custom_routes`
     Custom,
+}
+
+/// Which DNS servers answer, and for which names, while the VPN is up.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub enum DnsMode {
+    /// The servers and the domains the FortiGate pushes
+    Gateway,
+    /// The servers in `dns_servers` (none listed: the FortiGate's) for the domains in `dns_domains`; the domains the
+    /// FortiGate pushes aren't used
+    Custom,
+    /// The system's DNS settings stay as they are
+    Off,
 }
 
 /// A connection: `profiles/<name>.toml` holds everything except id, name and secrets, in the same sections. Read by
@@ -366,21 +379,122 @@ pub struct Esp {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(from = "NetworkFile")]
 pub struct Network {
     pub route_mode: RouteMode,
-    #[serde(deserialize_with = "routes_compat")]
     pub custom_routes: Vec<Ipv4Net>,
     pub block_ipv6: bool,
     /// take an IPv6 address and IPv6 networks from the gateway when it offers them
     pub ipv6: bool,
-    pub set_dns: bool,
-    /// names looked up through the VPN's DNS servers and used to complete short names. FortiOS doesn't push its
-    /// DNS suffix to this client, so it's a setting.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dns_mode: DnsMode,
+    /// `DnsMode::Custom`: the DNS servers to ask instead of the FortiGate's; empty: the FortiGate's
+    #[serde(rename = "custom_dns_servers", skip_serializing_if = "Vec::is_empty")]
+    pub dns_servers: Vec<IpAddr>,
+    /// `DnsMode::Custom`: names looked up through the VPN's DNS servers and used to complete short names
+    #[serde(rename = "custom_dns_domains", skip_serializing_if = "Vec::is_empty")]
     pub dns_domains: Vec<DnsName>,
     pub ifname: IfName,
     pub mtu: Mtu,
+}
+
+impl Network {
+    /// At most this many DNS servers of one's own.
+    pub const MAX_DNS_SERVERS: usize = 4;
+
+    /// The VPN changes the system's DNS settings.
+    pub fn set_dns(&self) -> bool {
+        self.dns_mode != DnsMode::Off
+    }
+
+    /// DNS servers separated by commas, spaces or line breaks, without repeats. An error names its line (1-based).
+    pub fn parse_dns_servers(text: &str) -> Result<Vec<IpAddr>, String> {
+        let mut out: Vec<IpAddr> = Vec::new();
+        for (i, line) in text.lines().enumerate() {
+            for item in line
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .filter(|r| !r.is_empty())
+            {
+                let ip: IpAddr = item.parse().map_err(|_| {
+                    format!("Line {}: expected an IP address, not \"{item}\".", i + 1)
+                })?;
+                if ip.is_unspecified() || ip.is_multicast() {
+                    return Err(format!("Line {}: {ip} is no DNS server.", i + 1));
+                }
+                if !out.contains(&ip) {
+                    out.push(ip);
+                }
+            }
+        }
+        if out.len() > Self::MAX_DNS_SERVERS {
+            return Err(format!("At most {} DNS servers.", Self::MAX_DNS_SERVERS));
+        }
+        Ok(out)
+    }
+}
+
+/// `[network]` as it is read: what `Network` holds, and the keys of files written before `dns_mode` existed.
+#[derive(Deserialize)]
+#[serde(default)]
+struct NetworkFile {
+    route_mode: RouteMode,
+    #[serde(deserialize_with = "routes_compat")]
+    custom_routes: Vec<Ipv4Net>,
+    block_ipv6: bool,
+    ipv6: bool,
+    dns_mode: Option<DnsMode>,
+    custom_dns_servers: Vec<IpAddr>,
+    custom_dns_domains: Vec<DnsName>,
+    /// before `dns_mode`: false is `DnsMode::Off`
+    set_dns: Option<bool>,
+    /// before `dns_mode`: domains used on top of the FortiGate's, now `DnsMode::Custom` with them
+    dns_domains: Vec<DnsName>,
+    ifname: IfName,
+    mtu: Mtu,
+}
+
+impl Default for NetworkFile {
+    fn default() -> Self {
+        let d = Network::default();
+        Self {
+            route_mode: d.route_mode,
+            custom_routes: d.custom_routes,
+            block_ipv6: d.block_ipv6,
+            ipv6: d.ipv6,
+            dns_mode: None,
+            custom_dns_servers: Vec::new(),
+            custom_dns_domains: Vec::new(),
+            set_dns: None,
+            dns_domains: Vec::new(),
+            ifname: d.ifname,
+            mtu: d.mtu,
+        }
+    }
+}
+
+impl From<NetworkFile> for Network {
+    fn from(f: NetworkFile) -> Self {
+        let old_domains = !f.dns_domains.is_empty();
+        let dns_mode = f.dns_mode.unwrap_or(match f.set_dns {
+            Some(false) => DnsMode::Off,
+            _ if old_domains => DnsMode::Custom,
+            _ => DnsMode::Gateway,
+        });
+        Network {
+            route_mode: f.route_mode,
+            custom_routes: f.custom_routes,
+            block_ipv6: f.block_ipv6,
+            ipv6: f.ipv6,
+            dns_mode,
+            dns_servers: f.custom_dns_servers,
+            dns_domains: if f.custom_dns_domains.is_empty() {
+                f.dns_domains
+            } else {
+                f.custom_dns_domains
+            },
+            ifname: f.ifname,
+            mtu: f.mtu,
+        }
+    }
 }
 
 /// `custom_routes` is an array of networks. Files written before that hold one string separated by commas or
@@ -482,7 +596,8 @@ impl Default for Network {
             custom_routes: Vec::new(),
             block_ipv6: true,
             ipv6: true,
-            set_dns: true,
+            dns_mode: DnsMode::Gateway,
+            dns_servers: Vec::new(),
             dns_domains: Vec::new(),
             ifname: DEFAULT_IFNAME.parse().expect("valid interface name"),
             mtu: Mtu::try_from(1400).expect("in range"),
@@ -1312,14 +1427,71 @@ mod tests {
     fn dns_domains_are_written_only_when_set() {
         let mut n = Network::default();
         assert!(!toml::to_string(&n).unwrap().contains("dns_domains"));
+        n.dns_mode = DnsMode::Custom;
         n.dns_domains = vec!["corp.example.com".parse().unwrap()];
+        n.dns_servers = vec!["10.0.0.53".parse().unwrap()];
         let text = toml::to_string(&n).unwrap();
         assert!(
-            text.contains("dns_domains = [\"corp.example.com\"]"),
+            text.contains("custom_dns_domains = [\"corp.example.com\"]")
+                && text.contains("custom_dns_servers = [\"10.0.0.53\"]")
+                && text.contains("dns_mode = \"Custom\""),
             "{text}"
         );
         assert_eq!(toml::from_str::<Network>(&text).unwrap(), n);
-        assert!(toml::from_str::<Network>("dns_domains = [\"not a name\"]").is_err());
+        assert!(toml::from_str::<Network>("custom_dns_domains = [\"not a name\"]").is_err());
+    }
+
+    #[test]
+    fn dns_settings_of_older_files_are_still_read() {
+        let read = |text: &str| toml::from_str::<Network>(text).unwrap();
+        assert_eq!(read("").dns_mode, DnsMode::Gateway);
+        assert_eq!(read("set_dns = true").dns_mode, DnsMode::Gateway);
+        assert_eq!(read("set_dns = false").dns_mode, DnsMode::Off);
+        // domains of one's own used to come on top of the FortiGate's: the nearest now is Custom with them
+        let n = read("dns_domains = [\"corp.example.com\"]");
+        assert_eq!(n.dns_mode, DnsMode::Custom);
+        assert_eq!(n.dns_domains, ["corp.example.com".parse().unwrap()]);
+        let off = read("set_dns = false\ndns_domains = [\"corp.example.com\"]");
+        assert_eq!(off.dns_mode, DnsMode::Off);
+        assert_eq!(
+            off.dns_domains.len(),
+            1,
+            "kept for when DNS is turned on again"
+        );
+        // a file of today: the mode decides, whatever else is in it
+        let kept = read("dns_mode = \"Gateway\"\ncustom_dns_domains = [\"corp.example.com\"]");
+        assert_eq!(kept.dns_mode, DnsMode::Gateway);
+        // and what Save writes for an old file has none of the old keys
+        let text = toml::to_string(&n).unwrap();
+        assert!(
+            !text.contains("set_dns") && !text.contains("\ndns_domains"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn dns_servers_are_a_short_list_of_addresses() {
+        let p = Network::parse_dns_servers;
+        assert_eq!(
+            p("10.0.0.53, fd00::53\n10.0.0.53").unwrap(),
+            [
+                "10.0.0.53".parse::<IpAddr>().unwrap(),
+                "fd00::53".parse().unwrap()
+            ]
+        );
+        assert!(p("").unwrap().is_empty());
+        assert_eq!(
+            p("10.0.0.53\ndns.example.com").unwrap_err(),
+            "Line 2: expected an IP address, not \"dns.example.com\"."
+        );
+        assert_eq!(
+            p("0.0.0.0").unwrap_err(),
+            "Line 1: 0.0.0.0 is no DNS server."
+        );
+        assert_eq!(
+            p("10.0.0.1 10.0.0.2 10.0.0.3 10.0.0.4 10.0.0.5").unwrap_err(),
+            "At most 4 DNS servers."
+        );
     }
     use std::sync::atomic::{AtomicUsize, Ordering};
 

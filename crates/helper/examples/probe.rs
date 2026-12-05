@@ -196,6 +196,8 @@ mod probe {
                 .then(|| vec![fgipsec_core::net::Ipv4Net::ALL]),
             block_ipv6: var("ROUTES").as_deref() == Some("full"),
             set_dns: wants_dns(),
+            dns_servers: vec![],
+            pushed_dns_domains: true,
             // the profile's domains and the gateway's, as the helper's session merges them
             dns_domains: est.match_domains(
                 &var("DNS_DOMAINS")

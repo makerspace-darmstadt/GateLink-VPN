@@ -52,7 +52,9 @@ fn tunnel_session(r: &BackendRequest, engine: &mut StrongswanEngine) -> Result<(
         routes: r.routes.overrides(),
         block_ipv6: r.block_ipv6,
         set_dns: r.set_dns,
+        dns_servers: r.dns_servers.clone(),
         dns_domains: r.dns_domains.clone(),
+        pushed_dns_domains: r.pushed_dns_domains,
     };
     let mut tun = Tunnel::attach(&opts.ifname, &bdbg)?;
     session::run(engine, &mut tun, &opts, &|| Ok(()))

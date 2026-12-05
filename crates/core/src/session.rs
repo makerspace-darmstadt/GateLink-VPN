@@ -171,6 +171,7 @@ pub fn build_request(
             )
         })
     };
+    let custom_dns = p.network.dns_mode == config::DnsMode::Custom;
     let routes = match p.network.route_mode {
         RouteMode::Gateway => Routes::Gateway,
         RouteMode::Full => Routes::Full,
@@ -226,8 +227,19 @@ pub fn build_request(
         routes,
         block_ipv6: p.network.block_ipv6,
         ipv6: p.network.ipv6,
-        set_dns: p.network.set_dns,
-        dns_domains: p.network.dns_domains.clone(),
+        set_dns: p.network.set_dns(),
+        // what is typed in under Custom counts only while Custom is chosen
+        dns_servers: if custom_dns {
+            p.network.dns_servers.clone()
+        } else {
+            Vec::new()
+        },
+        dns_domains: if custom_dns {
+            p.network.dns_domains.clone()
+        } else {
+            Vec::new()
+        },
+        pushed_dns_domains: p.network.dns_mode == config::DnsMode::Gateway,
         ppk: ppk(p)?,
         verbose: cfg.verbose,
     })

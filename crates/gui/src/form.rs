@@ -2,7 +2,7 @@
 //! a field differs from it, the text lives in `Drafts`. A draft that doesn't parse shows its error under the field,
 //! keeps the last valid value, and makes the app refuse Save and Connect until it's fixed.
 
-use crate::config::{Profile, RouteMode, UserAuth};
+use crate::config::{DnsMode, Profile, RouteMode, UserAuth};
 use crate::net::Transport;
 use eframe::egui::{self, RichText};
 use std::collections::BTreeMap;
@@ -32,6 +32,7 @@ pub enum Field {
     LocalId,
     PpkId,
     CustomRoutes,
+    DnsServers,
     DnsDomains,
     IfName,
     Uid,
@@ -52,6 +53,7 @@ impl Field {
             Field::LocalId => "Local ID",
             Field::PpkId => "PPK Identity",
             Field::CustomRoutes => "Custom routes",
+            Field::DnsServers => "DNS Servers",
             Field::DnsDomains => "DNS Domains",
             Field::IfName => "Interface Name",
             Field::Uid => "Client UID",
@@ -68,6 +70,7 @@ impl Field {
                 Field::Username
                     | Field::SsoPort
                     | Field::CustomRoutes
+                    | Field::DnsServers
                     | Field::DnsDomains
                     | Field::TcpPort
                     | Field::PpkId
@@ -79,7 +82,7 @@ impl Field {
             Field::SsoPort => f.sso.enabled,
             Field::PpkId => f.ppk.enabled,
             Field::CustomRoutes => f.network.route_mode == RouteMode::Custom,
-            Field::DnsDomains => f.network.set_dns,
+            Field::DnsServers | Field::DnsDomains => f.network.dns_mode == DnsMode::Custom,
             Field::IkePort => f.ike.transport == Transport::Udp,
             Field::TcpPort => f.ike.transport == Transport::Tcp,
             Field::IfName => f.ike.transport == Transport::Udp,
