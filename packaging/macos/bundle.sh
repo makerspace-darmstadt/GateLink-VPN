@@ -14,9 +14,12 @@
 #                                                          (xcrun notarytool store-credentials <name>), staple,
 #                                                          and make dist/FG-IPsec-Client-<version>.dmg
 #
-# Needs: OpenSSL built for the oldest macOS the app supports (sh third_party/openssl/build-macos.sh), then
-# strongSwan built against it for /opt/fgipsec into the staging directory (the first lines of
-# packaging/macos/dev-install.sh), Xcode command line tools. Result: dist/FG IPsec Client.app
+#     ARCHS="arm64 x86_64"                                 the processors the app runs on (this is the default:
+#                                                          a universal app for Apple silicon and Intel)
+#
+# Needs: OpenSSL and strongSwan built for every processor (sh packaging/macos/build-engine.sh), the Rust
+# target of every processor (rustup target add x86_64-apple-darwin), Xcode command line tools.
+# Result: dist/FG IPsec Client.app
 # A library that needs a newer macOS than the app claims (Homebrew's OpenSSL does) stops a build with IDENTITY.
 set -eu
 ROOT=$(pwd)
@@ -25,14 +28,15 @@ APP_ID=org.fgipsec.app
 NAME="FG IPsec Client"
 MINOS=${MACOSX_DEPLOYMENT_TARGET:-14.0}
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-STAGE=$ROOT/target/strongswan-macos/stage/opt/fgipsec
+ARCHS=${ARCHS:-arm64 x86_64}
+stage() { echo "$ROOT/target/strongswan-macos/stage-$1/opt/fgipsec"; }
+rust_target() { case "$1" in arm64) echo aarch64-apple-darwin ;; *) echo "$1-apple-darwin" ;; esac; }
 PREFIX_LIB=/opt/fgipsec/lib/ipsec
 APP="$ROOT/dist/$NAME.app"
 IDENTITY=${IDENTITY:-}
-[ -x "$STAGE/libexec/ipsec/charon" ] || { echo "build strongSwan first (see packaging/macos/dev-install.sh)" >&2; exit 1; }
-# the OpenSSL this strongSwan was built against
-SSL_LIB=$(otool -L "$STAGE/lib/ipsec/plugins/libstrongswan-openssl.so" | awk '$1 ~ /libcrypto\.3\.dylib$/ {print $1}' | xargs dirname)
-[ -f "$SSL_LIB/ossl-modules/legacy.dylib" ] || { echo "no OpenSSL with its legacy module in $SSL_LIB" >&2; exit 1; }
+for a in $ARCHS; do
+    [ -x "$(stage "$a")/libexec/ipsec/charon" ] || { echo "no strongSwan for $a: sh packaging/macos/build-engine.sh" >&2; exit 1; }
+done
 
 TEAM=
 if [ -n "$IDENTITY" ]; then
@@ -40,51 +44,81 @@ if [ -n "$IDENTITY" ]; then
     [ -n "$TEAM" ] || { echo "IDENTITY must end in the team id in parentheses" >&2; exit 1; }
 fi
 
-echo "== app (version $VERSION, macOS $MINOS or later, team ${TEAM:-none: development build})"
-if [ -n "$TEAM" ]; then
-    MACOSX_DEPLOYMENT_TARGET=$MINOS FGIPSEC_TEAM_ID=$TEAM cargo build --release -p fgipsec
-else
-    MACOSX_DEPLOYMENT_TARGET=$MINOS cargo build --release -p fgipsec
-fi
+echo "== app (version $VERSION, $ARCHS, macOS $MINOS or later, team ${TEAM:-none: development build})"
+BINS=
+for a in $ARCHS; do
+    t=$(rust_target "$a")
+    if [ -n "$TEAM" ]; then
+        MACOSX_DEPLOYMENT_TARGET=$MINOS FGIPSEC_TEAM_ID=$TEAM cargo build --release -p fgipsec --target "$t"
+    else
+        MACOSX_DEPLOYMENT_TARGET=$MINOS cargo build --release -p fgipsec --target "$t"
+    fi
+    BINS="$BINS target/$t/release/fgipsec"
+done
 
 rm -rf "$APP"
 C="$APP/Contents"
 SW="$C/Resources/strongswan"
-mkdir -p "$C/MacOS" "$C/Library/LaunchDaemons" "$SW/libexec/ipsec" "$SW/lib/ipsec/plugins"
+mkdir -p "$C/MacOS" "$C/Resources" "$C/Library/LaunchDaemons"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@MINOS@/$MINOS/g" packaging/macos/Info.plist > "$C/Info.plist"
-cp target/release/fgipsec "$C/MacOS/fgipsec"
+# shellcheck disable=SC2086
+lipo -create -output "$C/MacOS/fgipsec" $BINS
+cp packaging/macos/AppIcon.icns "$C/Resources/AppIcon.icns"
 cp packaging/macos/org.fgipsec.helper.bundle.plist "$C/Library/LaunchDaemons/org.fgipsec.helper.plist"
 
 echo "== strongSwan and OpenSSL into the bundle"
-cp "$STAGE/libexec/ipsec/charon" "$SW/libexec/ipsec/"
-cp "$STAGE"/lib/ipsec/*.dylib "$SW/lib/ipsec/"          # -L not needed: cp follows the version links
-cp "$STAGE"/lib/ipsec/plugins/*.so "$SW/lib/ipsec/plugins/"
-cp "$SSL_LIB/libcrypto.3.dylib" "$SW/lib/ipsec/"
-# OpenSSL's "legacy" module: MD4 for EAP-MSCHAPv2. The helper points OpenSSL at this directory.
-mkdir -p "$SW/lib/ipsec/ossl-modules"
-cp "$SSL_LIB/ossl-modules/legacy.dylib" "$SW/lib/ipsec/ossl-modules/"
-chmod -R u+w "$SW"
-# keep one file per library: the names the binaries ask for
-for f in "$SW"/lib/ipsec/*.dylib; do
-    case "$(basename "$f")" in *.0.dylib|libcrypto.3.dylib) ;; *) rm -f "$f" ;; esac
-done
-# every reference to the build prefix or to OpenSSL's directory becomes one relative to charon, the only executable
+# One tree per processor, laid out as in the bundle and with every reference to the build prefix or to
+# OpenSSL's directory made relative to charon, the only executable; then each file of the trees is merged
+# into one that holds all processors.
 REL=@executable_path/../../lib/ipsec
-for f in "$SW/libexec/ipsec/charon" "$SW"/lib/ipsec/*.dylib "$SW"/lib/ipsec/plugins/*.so "$SW"/lib/ipsec/ossl-modules/*.dylib; do
-    otool -L "$f" | awk 'NR>1 {print $1}' | while read -r dep; do
-        case "$dep" in
-            "$PREFIX_LIB"/*|"$SSL_LIB"/*|*/openssl*/lib/*) install_name_tool -change "$dep" "$REL/$(basename "$dep")" "$f" 2>/dev/null ;;
-        esac
+PARTS=$ROOT/target/bundle-parts
+rm -rf "$PARTS"
+for a in $ARCHS; do
+    STAGE=$(stage "$a")
+    P=$PARTS/$a
+    # the OpenSSL this strongSwan was built against
+    SSL_LIB=$(otool -L "$STAGE/lib/ipsec/plugins/libstrongswan-openssl.so" | awk '$1 ~ /libcrypto\.3\.dylib$/ {print $1}' | xargs dirname)
+    [ -f "$SSL_LIB/ossl-modules/legacy.dylib" ] || { echo "no OpenSSL with its legacy module in $SSL_LIB" >&2; exit 1; }
+    mkdir -p "$P/libexec/ipsec" "$P/lib/ipsec/plugins" "$P/lib/ipsec/ossl-modules"
+    cp "$STAGE/libexec/ipsec/charon" "$P/libexec/ipsec/"
+    cp "$STAGE"/lib/ipsec/*.dylib "$P/lib/ipsec/"          # -L not needed: cp follows the version links
+    cp "$STAGE"/lib/ipsec/plugins/*.so "$P/lib/ipsec/plugins/"
+    cp "$SSL_LIB/libcrypto.3.dylib" "$P/lib/ipsec/"
+    # OpenSSL's "legacy" module: MD4 for EAP-MSCHAPv2. The helper points OpenSSL at this directory.
+    cp "$SSL_LIB/ossl-modules/legacy.dylib" "$P/lib/ipsec/ossl-modules/"
+    chmod -R u+w "$P"
+    # keep one file per library: the names the binaries ask for
+    for f in "$P"/lib/ipsec/*.dylib; do
+        case "$(basename "$f")" in *.0.dylib|libcrypto.3.dylib) ;; *) rm -f "$f" ;; esac
     done
-    case "$f" in */ossl-modules/*) ;; *.dylib) install_name_tool -id "$REL/$(basename "$f")" "$f" 2>/dev/null ;; esac
+    for f in "$P/libexec/ipsec/charon" "$P"/lib/ipsec/*.dylib "$P"/lib/ipsec/plugins/*.so "$P"/lib/ipsec/ossl-modules/*.dylib; do
+        otool -L "$f" | awk '/^\t/ {print $1}' | while read -r dep; do
+            case "$dep" in
+                "$PREFIX_LIB"/*|"$SSL_LIB"/*|*/openssl*/lib/*) install_name_tool -change "$dep" "$REL/$(basename "$dep")" "$f" 2>/dev/null ;;
+            esac
+        done
+        case "$f" in */ossl-modules/*) ;; *.dylib) install_name_tool -id "$REL/$(basename "$f")" "$f" 2>/dev/null ;; esac
+        case "$(lipo -archs "$f")" in "$a") ;; *) echo "$f is not built for $a" >&2; exit 1 ;; esac
+    done
+done
+first=$PARTS/${ARCHS%% *}
+(cd "$first" && find . -type f) | while read -r rel; do
+    mkdir -p "$SW/$(dirname "$rel")"
+    set --
+    for a in $ARCHS; do
+        [ -f "$PARTS/$a/$rel" ] || { echo "$rel is missing in the $a build" >&2; exit 1; }
+        set -- "$@" "$PARTS/$a/$rel"
+    done
+    lipo -create -output "$SW/$rel" "$@"
 done
 left=$(for f in "$SW/libexec/ipsec/charon" "$SW"/lib/ipsec/*.dylib "$SW"/lib/ipsec/plugins/*.so "$SW"/lib/ipsec/ossl-modules/*.dylib; do
-    otool -L "$f" | awk 'NR>1 {print $1}'; done | grep -v -e '^@executable_path/' -e '^/usr/lib/' -e '^/System/' || true)
+    otool -L "$f" | awk '/^\t/ {print $1}'; done | grep -v -e '^@executable_path/' -e '^/usr/lib/' -e '^/System/' || true)
 [ -z "$left" ] || { echo "libraries outside the bundle are still referenced:" >&2; echo "$left" >&2; exit 1; }
 # a library built for a newer macOS than the app claims would fail to load there
 newer=
 for f in "$C/MacOS/fgipsec" "$SW/libexec/ipsec/charon" "$SW"/lib/ipsec/*.dylib "$SW"/lib/ipsec/plugins/*.so "$SW"/lib/ipsec/ossl-modules/*.dylib; do
-    min=$(otool -l "$f" | awk '/LC_BUILD_VERSION/{b=1} b && /minos/{print $2; exit}')
+    # the highest of the file's processors
+    min=$(otool -l "$f" | awk '/LC_BUILD_VERSION/{b=1} b && /minos/{print $2; b=0}' | sort -V | tail -1)
     if [ "$(printf '%s\n%s\n' "$min" "$MINOS" | sort -V | tail -1)" != "$MINOS" ]; then
         echo "WARNING: $(basename "$f") needs macOS $min, the app claims $MINOS"
         newer=1

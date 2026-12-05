@@ -9,7 +9,7 @@
 #
 # Installs strongSwan to /opt/fgipsec, the helper to /Library/PrivilegedHelperTools and its LaunchDaemon.
 # A development build checks callers by user only (no code signature), and its strongSwan loads OpenSSL from
-# the directory it was built against (target/openssl-macos/root or Homebrew's), which the user can write: fine
+# the directory it was built against (target/openssl-macos/<arch> or Homebrew's), which the user can write: fine
 # on a developer's Mac, not for anyone else's.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)

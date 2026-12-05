@@ -9,8 +9,11 @@
 # With DESTDIR set, the files go to $DESTDIR<prefix> instead, for a prefix only root can write
 # (packaging/macos/dev-install.sh copies them from there).
 #
+# ARCH (arm64 or x86_64, default: this machine's) picks the processor to build for; the other one is a cross
+# build and needs the OpenSSL built here for that processor.
+#
 # Needs the Xcode command line tools and OpenSSL 3: the one third_party/openssl/build-macos.sh built
-# (target/openssl-macos/root) if it is there, else Homebrew's (`brew install openssl@3`). OPENSSL_DIR names
+# (target/openssl-macos/<arch>) if it is there, else Homebrew's (`brew install openssl@3`). OPENSSL_DIR names
 # another one. charon loads libcrypto from that directory; packaging/macos/bundle.sh moves it into the app.
 # Homebrew's OpenSSL runs on the build machine's macOS version only: fine for development, not for a release.
 # STRONGSWAN_TARBALL names a copy of the source; without it the release is downloaded.
@@ -20,12 +23,26 @@ sha256=fe6c97481298767213cfc2e9a1da29fdd8018d481ff4cb9cf0283099654f20d4
 root=$(pwd)
 ours=$root/third_party/strongswan
 [ -f "$ours/build-macos.sh" ] || { echo "run from the repository root" >&2; exit 1; }
+ARCH=${ARCH:-$(uname -m)}
 work=$root/target/strongswan-macos
 prefix=${1:-$work/root}
+cross=
+extra=
+if [ "$ARCH" != "$(uname -m)" ]; then
+    # a build directory of its own, so both processors can be built side by side
+    work=$work/$ARCH
+    cross="--host=$ARCH-apple-darwin"
+    # configure finds the compiler's atomic operations by running a test program, which a cross build can't;
+    # without them reference counts would go through a lock. Apple's compiler has them on both processors.
+    extra="-DHAVE_GCC_SYNC_OPERATIONS"
+fi
 if [ -n "${OPENSSL_DIR:-}" ]; then
     ssl=$OPENSSL_DIR
-elif [ -f "$root/target/openssl-macos/root/lib/libcrypto.3.dylib" ]; then
-    ssl=$root/target/openssl-macos/root
+elif [ -f "$root/target/openssl-macos/$ARCH/lib/libcrypto.3.dylib" ]; then
+    ssl=$root/target/openssl-macos/$ARCH
+elif [ -n "$cross" ]; then
+    echo "build OpenSSL for $ARCH first: ARCH=$ARCH sh third_party/openssl/build-macos.sh" >&2
+    exit 1
 else
     ssl=$(brew --prefix openssl@3)
 fi
@@ -60,19 +77,20 @@ if ! command -v pkg-config >/dev/null; then
 fi
 
 # /var/run/fgipsec: the helper's run directory (unix socket paths are limited to 103 bytes on macOS)
-./configure --prefix="$prefix" --sysconfdir="$prefix/etc" --with-piddir=/var/run/fgipsec \
+# shellcheck disable=SC2086
+./configure $cross CC="cc -arch $ARCH" --prefix="$prefix" --sysconfdir="$prefix/etc" --with-piddir=/var/run/fgipsec \
     --disable-defaults --enable-charon --enable-ikev2 --enable-vici \
     --enable-random --enable-nonce --enable-openssl --enable-ml --enable-kdf \
     --enable-kernel-pfroute --enable-kernel-libipsec --enable-socket-default \
     --enable-eap-identity --enable-eap-mschapv2 --enable-eap-gtc --enable-eap-md5 \
     --enable-pem --enable-pkcs1 --enable-pkcs8 --enable-x509 --enable-pubkey \
     --enable-constraints --enable-revocation \
-    CFLAGS="-O2 -I$ssl/include" LDFLAGS="-L$ssl/lib" > "$work/configure.log" 2>&1
+    CFLAGS="-O2 $extra -I$ssl/include" LDFLAGS="-L$ssl/lib" > "$work/configure.log" 2>&1
 make -j"$(sysctl -n hw.ncpu)" > "$work/make.log" 2>&1
 make install DESTDIR="${DESTDIR:-}" > "$work/install.log" 2>&1
 
 plugins=${DESTDIR:-}$prefix/lib/ipsec/plugins
-cflags="-bundle -undefined dynamic_lookup -O2 -Wall -Wextra -Wno-unused-parameter -Werror -include config.h -I. -Isrc/libstrongswan -Isrc/libcharon"
+cflags="-arch $ARCH -bundle -undefined dynamic_lookup -O2 -Wall -Wextra -Wno-unused-parameter -Werror -include config.h -I. -Isrc/libstrongswan -Isrc/libcharon"
 # shellcheck disable=SC2086
 cc $cflags -o "$plugins/libstrongswan-fgattr.so" "$ours/plugins/fgattr/fgattr.c"
 # shellcheck disable=SC2086
