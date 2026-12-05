@@ -8,3 +8,4 @@
 *.local.txt
 spikes/s1b-saml/certs/
 /.lab/
+.DS_Store

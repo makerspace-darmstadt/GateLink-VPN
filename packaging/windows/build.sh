@@ -4,7 +4,8 @@
 #
 #     sh packaging/windows/build.sh
 #
-# Result: target/windows/fgipsec-<version>-x64.msi, and what is in it under target/windows/stage.
+# Result: dist/fgipsec-<version>-x64.msi, next to the packages of the other systems; what is in it stays under
+# target/windows/stage.
 #
 # WINTUN: path to wintun.dll for amd64 from the official wintun-0.14.1.zip (https://www.wintun.net/); it is
 #   checked against the checksum below and goes into the installer as it is (it carries WireGuard LLC's
@@ -35,7 +36,7 @@ echo "== program =="
 docker build -q -f packaging/windows/Dockerfile.build -t fgipsec-win-build packaging/windows >/dev/null
 run() { docker run --rm -v "$ROOT":/src -v fgipsec-win-target:/target -v "$HOME/.cargo/registry":/opt/cargo/registry \
     -w /src fgipsec-win-build "$@"; }
-rm -rf "$OUT"; mkdir -p "$STAGE/strongswan" "$STAGE/licenses"
+rm -rf "$OUT"; mkdir -p "$STAGE/strongswan" "$STAGE/licenses" "$ROOT/dist"
 run sh -c 'cargo build --release --locked --target x86_64-pc-windows-gnullvm -p fgipsec 2>&1 | tail -1 &&
     cp /target/x86_64-pc-windows-gnullvm/release/fgipsec.exe /src/target/windows/stage/'
 
@@ -59,13 +60,13 @@ fi
 
 echo "== installer =="
 MSI=fgipsec-$VERSION-x64.msi
-run sh -c "cd /src/target/windows && wixl -a x64 -D Version='$VERSION' -D Manufacturer='$MANUFACTURER' -o '$MSI' fgipsec.wxs"
+run sh -c "cd /src/target/windows && wixl -a x64 -D Version='$VERSION' -D Manufacturer='$MANUFACTURER' -o '/src/dist/$MSI' fgipsec.wxs"
 rm "$OUT/fgipsec.wxs" "$OUT/fgipsec.ico"
 if [ -n "${SIGN:-}" ]; then
     echo "== signing the installer =="
-    $SIGN "$OUT/$MSI"
+    $SIGN "$ROOT/dist/$MSI"
 else
     echo "not signed (SIGN is not set): for testing only"
 fi
-ls -l "$OUT/$MSI"
-shasum -a 256 "$OUT/$MSI"
+ls -l "$ROOT/dist/$MSI"
+shasum -a 256 "$ROOT/dist/$MSI"

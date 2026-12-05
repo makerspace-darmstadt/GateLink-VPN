@@ -1,0 +1,197 @@
+# Release tasks (https://taskfile.dev). The whole release, from the repository root:
+#
+#     task release VERSION=0.2.1
+#
+# It sets the version, runs the tests, commits, builds and signs the packages for Linux, macOS and Windows into
+# dist/, writes the checksums and tags the commit. Every step is a task of its own, so a release that stopped
+# can go on where it was: `task --list`. Nothing is pushed.
+#
+# Needs: Docker, the Rust toolchain, Xcode's command line tools, az and jsign, and packaging/release.env (copy
+# packaging/release.env.example) with the signing settings. Sign in first: `az login`.
+version: "3"
+
+dotenv: ["packaging/release.env"]
+
+vars:
+  # prints the version the sources have: run where it is needed, the release changes it on the way
+  READ_VERSION: sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1
+  LINUX_IMAGE: rust:1.96.0-bookworm
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  release:
+    desc: "The whole release: task release VERSION=x.y.z"
+    requires:
+      vars: [VERSION]
+    cmds:
+      - task: preflight
+        vars: { VERSION: "{{.VERSION}}" }
+      - task: bump
+        vars: { VERSION: "{{.VERSION}}" }
+      - task: test
+      - task: commit
+        vars: { VERSION: "{{.VERSION}}" }
+      - task: clean-dist
+        vars: { VERSION: "{{.VERSION}}" }
+      - task: linux
+      - task: macos
+      - task: windows
+      - task: checksums
+        vars: { VERSION: "{{.VERSION}}" }
+      - task: tag
+        vars: { VERSION: "{{.VERSION}}" }
+      - cmd: echo "released {{.VERSION}}:" && ls -l dist/ && git log --oneline -1
+        silent: true
+
+  preflight:
+    desc: Check that a release can run through (clean tree, tools, signing settings and sign-ins)
+    requires:
+      vars: [VERSION]
+    silent: true
+    cmds:
+      - |
+        fail() { echo "preflight: $*" >&2; exit 1; }
+        echo "{{.VERSION}}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "VERSION must look like 1.2.3, not '{{.VERSION}}'"
+        [ -z "$(git status --porcelain)" ] || fail "commit or stash your changes first: $(git status --short | head -5)"
+        git rev-parse -q --verify "refs/tags/v{{.VERSION}}" >/dev/null && fail "the tag v{{.VERSION}} exists already"
+        for tool in docker cargo codesign xcrun az jsign shasum; do
+          command -v "$tool" >/dev/null || fail "$tool is not installed"
+        done
+        docker info >/dev/null 2>&1 || fail "Docker isn't running"
+        for name in IDENTITY NOTARY_PROFILE MANUFACTURER TS_ENDPOINT TS_ACCOUNT TS_PROFILE; do
+          eval "[ -n \"\${$name:-}\" ]" || fail "$name is not set: see packaging/release.env.example"
+        done
+        security find-identity -v -p codesigning | grep -Fq "$IDENTITY" || fail "the certificate '$IDENTITY' isn't in your keychain"
+        xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 \
+          || fail "the notarytool profile '$NOTARY_PROFILE' doesn't work (xcrun notarytool store-credentials)"
+        az account get-access-token --resource https://codesigning.azure.net >/dev/null 2>&1 \
+          || fail "no Azure sign-in for code signing: az login"
+        echo "preflight: ok"
+
+  bump:
+    desc: "Set the version in Cargo.toml and Cargo.lock: task bump VERSION=x.y.z"
+    requires:
+      vars: [VERSION]
+    cmds:
+      # the first "version" line is the workspace's
+      - sed -i.bak '1,/^version = /s/^version = ".*"$/version = "{{.VERSION}}"/' Cargo.toml && rm Cargo.toml.bak
+      - grep -q '^version = "{{.VERSION}}"$' Cargo.toml
+      # the lock file names the workspace's own packages with their version
+      - cargo metadata --format-version 1 >/dev/null
+    status:
+      - test "$({{.READ_VERSION}})" = "{{.VERSION}}"
+
+  test:
+    desc: Tests and lints, on macOS and in a Linux container
+    cmds:
+      - cargo fmt --all --check
+      - cargo clippy --workspace --all-targets -- -D warnings
+      - cargo test --workspace
+      - >-
+        docker run --rm -e CARGO_TARGET_DIR=/target -v fgipsec-test-target:/target
+        -v "$HOME/.cargo/registry:/usr/local/cargo/registry" -v "$PWD:/src:ro" -w /src {{.LINUX_IMAGE}}
+        cargo test --workspace --locked
+
+  commit:
+    desc: Commit the version change
+    requires:
+      vars: [VERSION]
+    cmds:
+      - git add Cargo.toml Cargo.lock
+      - git diff --cached --quiet || git commit -m "version {{.VERSION}}"
+      - test -z "$(git status --porcelain)"
+
+  clean-dist:
+    desc: Move the packages of other versions out of dist/ (to dist/previous)
+    requires:
+      vars: [VERSION]
+    silent: true
+    cmds:
+      - |
+        mkdir -p dist/previous
+        for f in dist/*.deb dist/*.rpm dist/*.dmg dist/*.msi; do
+          [ -e "$f" ] || continue
+          case "$f" in *"{{.VERSION}}"*) ;; *) mv "$f" dist/previous/ ;; esac
+        done
+        rmdir dist/previous 2>/dev/null || true
+
+  linux:
+    desc: Build the deb and rpm packages for arm64 and amd64 and try installing them
+    cmds:
+      - for: [arm64, amd64]
+        task: linux-arch
+        vars: { ARCH: "{{.ITEM}}" }
+
+  linux-arch:
+    internal: true
+    cmds:
+      - >-
+        docker run --rm --platform linux/{{.ARCH}} -e CARGO_TARGET_DIR=/target
+        -v fgipsec-pkg-target-{{.ARCH}}:/target -v "$PWD:/src" -w /src {{.LINUX_IMAGE}}
+        sh -c 'cargo install --locked cargo-deb@3.8.0 cargo-generate-rpm@0.21.0 >/dev/null 2>&1; sh packaging/linux/build.sh'
+      - >-
+        docker run --rm --platform linux/{{.ARCH}} --cap-add NET_ADMIN --device /dev/net/tun
+        -v "$PWD:/src:ro" -w /src debian:13-slim sh packaging/linux/install-test.sh
+
+  macos-engine:
+    desc: Build strongSwan for macOS (only when its sources changed since the last build)
+    cmds:
+      - sh packaging/macos/build-engine.sh
+    status:
+      - |
+        want=$(sh packaging/macos/engine-sources.sh)
+        for arch in arm64 x86_64; do
+          [ "$(cat target/strongswan-macos/stage-$arch/sources.sha256 2>/dev/null)" = "$want" ] || exit 1
+        done
+
+  macos:
+    desc: Build, sign and notarize the macOS app and its disk image
+    deps: [macos-engine]
+    cmds:
+      - cmd: ': "${IDENTITY:?set it in packaging/release.env}" "${NOTARY_PROFILE:?set it in packaging/release.env}"'
+        silent: true
+      - sh packaging/macos/bundle.sh
+      # what Gatekeeper says about the result
+      - spctl --assess --type open --context context:primary-signature -v "dist/FG-IPsec-Client-$({{.READ_VERSION}}).dmg"
+
+  windows:
+    desc: Build and sign the Windows installer
+    env:
+      SIGN: sh packaging/windows/sign.sh
+    cmds:
+      - cmd: ': "${MANUFACTURER:?set it in packaging/release.env}" "${TS_ENDPOINT:?set it in packaging/release.env}" "${TS_ACCOUNT:?set it in packaging/release.env}" "${TS_PROFILE:?set it in packaging/release.env}"'
+        silent: true
+      - sh packaging/windows/build.sh
+
+  checksums:
+    desc: Write dist/SHA256SUMS for all packages of this version
+    vars:
+      VERSION:
+        sh: echo "{{.VERSION}}" | grep . || {{.READ_VERSION}}
+    cmds:
+      - |
+        cd dist
+        for f in fgipsec_{{.VERSION}}-1_arm64.deb fgipsec_{{.VERSION}}-1_amd64.deb \
+                 fgipsec-{{.VERSION}}-1.aarch64.rpm fgipsec-{{.VERSION}}-1.x86_64.rpm \
+                 FG-IPsec-Client-{{.VERSION}}.dmg fgipsec-{{.VERSION}}-x64.msi; do
+          [ -f "$f" ] || { echo "missing: dist/$f" >&2; exit 1; }
+        done
+        shasum -a 256 fgipsec_{{.VERSION}}-1_*.deb fgipsec-{{.VERSION}}-1.*.rpm \
+          FG-IPsec-Client-{{.VERSION}}.dmg fgipsec-{{.VERSION}}-x64.msi > SHA256SUMS
+        cat SHA256SUMS
+
+  tag:
+    desc: "Tag the release commit: v<version> (not pushed)"
+    vars:
+      VERSION:
+        sh: echo "{{.VERSION}}" | grep . || {{.READ_VERSION}}
+    cmds:
+      - test -z "$(git status --porcelain)"
+      - grep -q '^version = "{{.VERSION}}"$' Cargo.toml
+      - git tag -a "v{{.VERSION}}" -m "FG IPsec Client {{.VERSION}}"
+    status:
+      - git rev-parse -q --verify "refs/tags/v{{.VERSION}}"
