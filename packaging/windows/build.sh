@@ -10,8 +10,8 @@
 #   checked against the checksum below and goes into the installer as it is (it carries WireGuard LLC's
 #   signature). WINTUN_LICENSE: the LICENSE.txt from the same archive (default: next to the "bin" folder).
 # MANUFACTURER: the publisher named in the installer (default below); use the name on the signing certificate.
-# SIGN: a command that signs the files given as its arguments, for a release, for example
-#   SIGN='osslsigncode-all.sh' or a wrapper around signtool. It is run on our programs and libraries before
+# SIGN: a command that signs the files given as its arguments, for a release: SIGN="sh packaging/windows/sign.sh"
+#   (Azure Artifact Signing; see that script for what it needs). It is run on our programs and libraries before
 #   they are packed, and on the finished installer. Without it nothing is signed: Windows then warns when the
 #   installer is opened, and SmartScreen may block it.
 set -eu
