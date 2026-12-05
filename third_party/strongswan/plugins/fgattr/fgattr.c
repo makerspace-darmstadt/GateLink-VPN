@@ -10,6 +10,10 @@
  * to the file named by `<daemon>.plugins.fgattr.file`. The client's helper reads that file once the IKE SA is up
  * and removes it before each connection attempt. Without the setting the plugin requests nothing.
  *
+ * It also requests INTERNAL_DNS_DOMAIN (25, RFC 8598): the domains to resolve through the VPN's DNS servers in a
+ * split tunnel (FortiOS: `internal-domain-list` on the phase 1). FortiOS answers with one attribute per domain,
+ * the name as plain text, and only when the split networks (13) are requested in the same exchange.
+ *
  * With `<daemon>.plugins.fgattr.dns = yes` it also requests the DNS servers (INTERNAL_IP4_DNS 3, INTERNAL_IP6_DNS
  * 10) and writes them the same way: for systems where the helper sets up DNS itself (macOS, Windows). On Linux
  * strongSwan's `resolve` plugin does that, and this setting stays off.
@@ -31,6 +35,8 @@
 /* an INTERNAL_IP4_SUBNET value is 8 bytes, an INTERNAL_IP6_SUBNET value 17; anything much longer is not something
  * we asked for */
 #define MAX_VALUE 64
+/* an INTERNAL_DNS_DOMAIN value is one DNS name: at most 253 characters and a dot */
+#define MAX_DOMAIN 254
 
 typedef struct {
 	plugin_t plugin;
@@ -46,6 +52,7 @@ static const configuration_attribute_type_t wanted[] = {
 	INTERNAL_IP6_SUBNET,
 	INTERNAL_IP4_DNS,
 	INTERNAL_IP6_DNS,
+	INTERNAL_DNS_DOMAIN,
 };
 
 static bool is_dns(configuration_attribute_type_t type)
@@ -81,7 +88,7 @@ METHOD(attribute_handler_t, handle, bool,
 	attribute_handler_t *handler, ike_sa_t *ike_sa, configuration_attribute_type_t type, chunk_t data)
 {
 	private_fgattr_t *this = from_handler(handler);
-	char line[16 + 2 * MAX_VALUE + 2];
+	char line[16 + 2 * MAX_DOMAIN + 2];
 	int fd, len;
 	size_t i;
 
@@ -89,7 +96,7 @@ METHOD(attribute_handler_t, handle, bool,
 	{
 		return FALSE;
 	}
-	if (data.len > MAX_VALUE)
+	if (data.len > (type == INTERNAL_DNS_DOMAIN ? MAX_DOMAIN : MAX_VALUE))
 	{
 		DBG1(DBG_CFG, "fgattr: ignoring attribute %d with %d bytes", (int)type, (int)data.len);
 		return TRUE;

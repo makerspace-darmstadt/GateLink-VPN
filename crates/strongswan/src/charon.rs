@@ -1146,6 +1146,7 @@ pub fn connect(v: &mut Vici, p: &ConnParams, log: &dyn Fn(String)) -> Result<Est
         est.v6.split_include = pushed.split_include6;
     }
     est.dns = pushed.dns;
+    est.dns_domains = pushed.dns_domains;
     Ok(est)
 }
 
@@ -1202,6 +1203,7 @@ pub fn established(v: &mut Vici, log: &dyn Fn(String)) -> Result<Established, St
         remote_ts,
         split_include: Vec::new(),
         dns: Vec::new(),
+        dns_domains: Vec::new(),
         v6: Established6 {
             vip: vip6,
             remote_ts: remote_ts6,

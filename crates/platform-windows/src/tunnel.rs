@@ -87,7 +87,7 @@ impl TunnelDevice for Tunnel {
                 Ok(None) if est.dns.is_empty() => log("the gateway sent no DNS servers".into()),
                 Ok(None) => log(
                     "the VPN's DNS servers aren't used: only part of the traffic goes through the VPN and the \
-                     profile names no DNS domains"
+                     profile names no DNS domains and the gateway sent none"
                         .into(),
                 ),
                 Err(e) => log(format!("WARNING: the VPN's DNS servers weren't set up: {e}")),

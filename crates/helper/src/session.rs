@@ -106,6 +106,31 @@ fn up_and_wait(
     if STOP.load(Ordering::SeqCst) {
         return Ok(());
     }
+    // the domains the gateway pushed join the profile's: the device gets one list
+    let merged;
+    let opts = if est.dns_domains.is_empty() {
+        opts
+    } else {
+        blog(format!(
+            "DNS domains from the gateway: [{}]{}",
+            nets(
+                &est.dns_domains
+                    .iter()
+                    .map(|d| d.as_str())
+                    .collect::<Vec<_>>()
+            ),
+            if opts.set_dns {
+                ""
+            } else {
+                " (not used: the profile leaves DNS alone)"
+            }
+        ));
+        merged = TunnelOpts {
+            dns_domains: est.match_domains(&opts.dns_domains),
+            ..opts.clone()
+        };
+        &merged
+    };
     tun.configure(&est, opts, &bdbg)?;
     status(BackendEvent::TunnelUp {
         ifname: opts.ifname.clone(),
@@ -163,6 +188,8 @@ mod tests {
     struct FakeEngine {
         calls: Calls,
         connect: Result<(), String>,
+        /// DNS domains the gateway pushes
+        domains: Vec<&'static str>,
     }
 
     impl Engine for FakeEngine {
@@ -175,6 +202,7 @@ mod tests {
                 remote_ts: vec!["10.0.0.0/8".parse().unwrap()],
                 split_include: vec![],
                 dns: vec![],
+                dns_domains: self.domains.iter().map(|d| d.parse().unwrap()).collect(),
             })
         }
         fn watch(&mut self) -> Result<(), String> {
@@ -194,16 +222,23 @@ mod tests {
         calls: Calls,
         configure: Result<(), String>,
         routes: Vec<Ipv4Net>,
+        /// the DNS domains the device was configured with
+        domains: Rc<RefCell<Vec<String>>>,
     }
 
     impl TunnelDevice for FakeTunnel {
         fn configure(
             &mut self,
             est: &Established,
-            _: &TunnelOpts,
+            o: &TunnelOpts,
             _: &dyn Fn(String),
         ) -> Result<(), String> {
             self.calls.borrow_mut().push("configure");
+            *self.domains.borrow_mut() = o
+                .dns_domains
+                .iter()
+                .map(|d| d.as_str().to_owned())
+                .collect();
             self.routes = est.gateway_routes().to_vec();
             self.configure.clone()
         }
@@ -240,11 +275,13 @@ mod tests {
         let mut engine = FakeEngine {
             calls: calls.clone(),
             connect,
+            domains: vec![],
         };
         let mut tun = FakeTunnel {
             calls: calls.clone(),
             configure,
             routes: vec![],
+            domains: Default::default(),
         };
         let c = calls.clone();
         let r = run(&mut engine, &mut tun, &opts(), &move || {
@@ -253,6 +290,51 @@ mod tests {
         });
         let calls = calls.borrow().clone();
         (r, calls)
+    }
+
+    /// The DNS domains the device is configured with, for what the profile names and the gateway pushes.
+    fn domains_configured(profile: &[&str], pushed: &[&'static str]) -> Vec<String> {
+        let mut engine = FakeEngine {
+            calls: Calls::default(),
+            connect: Ok(()),
+            domains: pushed.to_vec(),
+        };
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let mut tun = FakeTunnel {
+            calls: Calls::default(),
+            configure: Ok(()),
+            routes: vec![],
+            domains: seen.clone(),
+        };
+        let o = TunnelOpts {
+            dns_domains: profile.iter().map(|d| d.parse().unwrap()).collect(),
+            ..opts()
+        };
+        run(&mut engine, &mut tun, &o, &|| Ok(())).unwrap();
+        seen.take()
+    }
+
+    #[test]
+    fn the_gateways_dns_domains_join_the_profiles() {
+        assert_eq!(
+            domains_configured(&[], &["lab.example.com", "example.org"]),
+            ["lab.example.com", "example.org"],
+            "an empty profile list: the pushed domains alone"
+        );
+        assert_eq!(
+            domains_configured(
+                &["corp.example.com", "example.org"],
+                &["example.org", "lab.example.com"]
+            ),
+            ["corp.example.com", "example.org", "lab.example.com"],
+            "the profile's first and all kept, a repeat once"
+        );
+        assert_eq!(
+            domains_configured(&["corp.example.com"], &[]),
+            ["corp.example.com"],
+            "nothing pushed: as before"
+        );
+        assert!(domains_configured(&[], &[]).is_empty());
     }
 
     #[test]

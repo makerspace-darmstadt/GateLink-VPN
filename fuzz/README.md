@@ -39,7 +39,7 @@ Each target has a seed corpus in `corpus/<target>/` (checked in) and a dictionar
 | `backend_request` | the JSON line the root backend reads first, on to the charon config and `load-conn` message | `dict/json.dict` |
 | `backend_event` | a backend stdout line as the GUI reads it, and `Diag::parse` | `dict/json.dict` |
 | `saml_callback` | the HTTP request on the local sign-in callback listener (FortiGate SAML) | `dict/http.dict` |
-| `attrs_file` | the file our charon plugin writes from the gateway's configuration attributes (split networks) | – |
+| `attrs_file` | the file our charon plugin writes from the gateway's configuration attributes (split networks, DNS servers, DNS domains) | – |
 | `net_types` | every checked value type: parse, print, parse again | – |
 
 Run them all for five minutes each:
