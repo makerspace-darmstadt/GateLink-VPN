@@ -1,5 +1,6 @@
 # Cross-build environment for the Windows (x64) binaries: llvm-mingw as C toolchain and linker, Rust with the
-# x86_64-pc-windows-gnullvm target. From the repository root:
+# x86_64-pc-windows-gnullvm target; the C runtime parts of the toolchain (libunwind) are linked in, so the
+# programs need no DLL of it. From the repository root:
 #
 #     docker build -f packaging/windows/Dockerfile.build -t fgipsec-win-build packaging/windows
 #     docker run --rm -v "$PWD":/src:ro -v fgipsec-win-target:/target -w /src fgipsec-win-build \
@@ -13,6 +14,7 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-cert
  && rustc --version
 ENV CARGO_TARGET_DIR=/target \
     CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang \
+    CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS="-C target-feature=+crt-static" \
     CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang \
     CXX_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang++ \
     AR_x86_64_pc_windows_gnullvm=llvm-ar
