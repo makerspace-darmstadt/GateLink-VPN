@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/strongswan", "crates/platform-linux", "crates/platform-macos", "crates/helper", "crates/gui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# egui needs 1.95
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+fgipsec-core = { path = "crates/core" }
+fgipsec-strongswan = { path = "crates/strongswan" }
+fgipsec-platform-linux = { path = "crates/platform-linux" }
+fgipsec-platform-macos = { path = "crates/platform-macos" }
+fgipsec-helper = { path = "crates/helper" }
+libc = "0.2.190"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+serde_vici = "0.1"
+vec1 = { version = "1.12", features = ["serde"] }
+
+[workspace.lints.clippy]
+# the backend runs as root: every unsafe block says why it is sound
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+strip = true
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# proc macros and build scripts run on the build machine: stripped, the macros fail to load on macOS
+[profile.release.build-override]
+strip = false

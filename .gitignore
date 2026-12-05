@@ -1,0 +1,10 @@
+/target
+/dist
+# lab secrets
+.env
+*.env
+*.local.conf
+*.local.json
+*.local.txt
+spikes/s1b-saml/certs/
+/.lab/

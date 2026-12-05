@@ -1,0 +1,193 @@
+//! The seams between the portable connection logic and what differs per system: the IKE engine, the tunnel device
+//! and the way the unprivileged app reaches its privileged helper.
+//!
+//! One implementation of each exists so far: strongSwan (`fgipsec-strongswan`), the Linux XFRM interface and the
+//! `pkexec` launcher (`fgipsec-platform-linux`). The helper's session logic is written against these traits, so
+//! macOS and Windows add implementations, not a second copy of that logic.
+
+use crate::net::{DnsName, IfName, Ipv4Net, Ipv6Net, Mtu};
+use crate::protocol::BackendRequest;
+use crate::session::{Control, Sink};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+/// xfrm interface id shared by the Linux tunnel interface and the engine's SAs and policies.
+pub const IF_ID: u32 = 0x5a17;
+
+/// What the gateway gave us once the tunnel is up.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Established {
+    /// the gateway's IPv4 address as the engine resolved it
+    pub gateway: Ipv4Addr,
+    pub vip: Ipv4Addr,
+    /// remote traffic selectors (what the FortiGate routes through the tunnel)
+    pub remote_ts: Vec<Ipv4Net>,
+    /// the split networks the gateway pushed (INTERNAL_IP4_SUBNET); empty: none, or the engine can't ask for them
+    pub split_include: Vec<Ipv4Net>,
+    /// the VPN's DNS servers, where the helper sets up DNS itself (macOS); empty where the engine does (Linux)
+    pub dns: Vec<IpAddr>,
+    /// the same for IPv6; all empty when the gateway gave no IPv6 address or none was asked for
+    pub v6: Established6,
+}
+
+/// The IPv6 side of `Established`. The gateway itself is still reached over IPv4.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Established6 {
+    pub vip: Option<Ipv6Addr>,
+    pub remote_ts: Vec<Ipv6Net>,
+    /// INTERNAL_IP6_SUBNET
+    pub split_include: Vec<Ipv6Net>,
+}
+
+impl Established6 {
+    /// As `Established::gateway_routes`; nothing without an address.
+    pub fn gateway_routes(&self) -> &[Ipv6Net] {
+        if self.vip.is_none() {
+            &[]
+        } else if self.split_include.is_empty() {
+            &self.remote_ts
+        } else {
+            &self.split_include
+        }
+    }
+}
+
+impl Established {
+    /// The IPv6 networks to route for the profile's routing choice (`routes`: None as the gateway says, Some with
+    /// 0.0.0.0/0 everything, Some otherwise an IPv4-only list). Nothing without an IPv6 address.
+    pub fn wanted6(&self, routes: Option<&[Ipv4Net]>) -> Vec<Ipv6Net> {
+        if self.v6.vip.is_none() {
+            return vec![];
+        }
+        match routes {
+            None => self.v6.gateway_routes().to_vec(),
+            Some(r) if r.iter().any(|n| n.prefix() == 0) => vec![Ipv6Net::ALL],
+            Some(_) => vec![],
+        }
+    }
+
+    /// What the gateway wants routed through the tunnel: its split networks, else the traffic selectors. FortiOS
+    /// leaves the selector at 0.0.0.0/0 unless Phase 2 narrows it, so the split networks are the better answer.
+    pub fn gateway_routes(&self) -> &[Ipv4Net] {
+        if self.split_include.is_empty() {
+            &self.remote_ts
+        } else {
+            &self.split_include
+        }
+    }
+}
+
+/// A running IKE engine with one connection loaded. Runs in the privileged helper.
+pub trait Engine {
+    /// Negotiate the IKE SA and the child SA; engine log lines go to `log`.
+    fn connect(&mut self, log: &dyn Fn(String)) -> Result<Established, String>;
+
+    /// Start reporting when the SA goes down. Called once the tunnel is up, before `ended`.
+    fn watch(&mut self) -> Result<(), String>;
+
+    /// Wait up to `timeout`: Ok(true) when the gateway ended the connection, Ok(false) when it's still up, Err when
+    /// the engine itself stopped.
+    fn ended(&mut self, timeout: Duration) -> Result<bool, String>;
+
+    /// End the SA (best effort; also fine if it's already gone).
+    fn disconnect(&mut self);
+}
+
+/// How the tunnel device is set up.
+pub struct TunnelOpts {
+    pub ifname: IfName,
+    pub mtu: Mtu,
+    /// None = use the gateway's traffic selectors; Some = override (0.0.0.0/0 = full tunnel)
+    pub routes: Option<Vec<Ipv4Net>>,
+    pub block_ipv6: bool,
+    pub set_dns: bool,
+    /// names to look up through the VPN's DNS servers, and to complete short names with
+    pub dns_domains: Vec<DnsName>,
+}
+
+/// The tunnel device with its address, routes and DNS routing. Runs in the privileged helper. Creating it is the
+/// implementation's own constructor: what exists before IKE starts differs per system.
+pub trait TunnelDevice {
+    /// Bring the device up with what the gateway assigned. On error the caller runs `down`.
+    fn configure(
+        &mut self,
+        est: &Established,
+        o: &TunnelOpts,
+        log: &dyn Fn(String),
+    ) -> Result<(), String>;
+
+    /// The networks routed through the tunnel, once configured.
+    fn routes(&self) -> &[Ipv4Net];
+
+    /// The IPv6 networks routed through the tunnel, once configured.
+    fn routes6(&self) -> &[Ipv6Net];
+
+    /// Whether everything goes through the tunnel.
+    fn full_tunnel(&self) -> bool;
+
+    /// Undo everything; each step independent.
+    fn down(&mut self, log: &dyn Fn(String));
+}
+
+/// How the unprivileged app starts the privileged helper and talks to it (`protocol`): `pkexec` on Linux.
+pub trait HelperLauncher: Send + Sync {
+    /// Why no connection can be made on this system (the IKE engine isn't installed, as a diag with what to do), or
+    /// None.
+    fn missing_engine(&self) -> Option<String>;
+
+    /// Run the helper with `req` until the connection ends. The helper's control channel is attached to `control`
+    /// while it runs; its events and log lines go to `send`.
+    fn run(
+        &self,
+        req: &BackendRequest,
+        control: &Control,
+        cancel: &AtomicBool,
+        send: Sink,
+    ) -> Result<(), String>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ipv6_routes_follow_the_address_and_the_routing_choice() {
+        let mut e = Established {
+            gateway: Ipv4Addr::new(198, 51, 100, 7),
+            v6: Established6::default(),
+            vip: Ipv4Addr::new(10, 98, 0, 2),
+            remote_ts: vec!["10.10.0.0/16".parse().unwrap()],
+            split_include: vec![],
+            dns: vec![],
+        };
+        let all4 = [Ipv4Net::ALL];
+        let custom = ["10.0.0.0/8".parse::<Ipv4Net>().unwrap()];
+        e.v6.remote_ts = vec![Ipv6Net::ALL];
+        assert!(e.wanted6(None).is_empty(), "no address: nothing to route");
+        e.v6.vip = Some("fd00:98::2".parse().unwrap());
+        assert_eq!(e.wanted6(None), [Ipv6Net::ALL], "the selector");
+        e.v6.split_include = vec!["fd00:10::/64".parse().unwrap()];
+        assert_eq!(e.wanted6(None), e.v6.split_include, "split networks win");
+        assert_eq!(e.wanted6(Some(&all4)), [Ipv6Net::ALL], "all traffic");
+        assert!(
+            e.wanted6(Some(&custom)).is_empty(),
+            "a custom list is IPv4 only"
+        );
+    }
+
+    #[test]
+    fn pushed_split_networks_win_over_the_traffic_selector() {
+        let mut est = Established {
+            gateway: Ipv4Addr::new(198, 51, 100, 7),
+            v6: Established6::default(),
+            vip: Ipv4Addr::new(10, 98, 0, 2),
+            remote_ts: vec![Ipv4Net::ALL],
+            split_include: vec![],
+            dns: vec![],
+        };
+        assert_eq!(est.gateway_routes(), [Ipv4Net::ALL]);
+        est.split_include = vec!["192.168.179.0/24".parse().unwrap()];
+        assert_eq!(est.gateway_routes(), est.split_include);
+    }
+}
