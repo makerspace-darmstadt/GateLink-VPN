@@ -368,6 +368,20 @@ impl App {
                 self.regenerate_uid(yes);
             }
         }
+        #[cfg(target_os = "macos")]
+        if self.confirm_uninstall {
+            let body = "The VPN helper is taken out of the system and the saved passwords and keys are deleted \
+                        from your keychain. Your connections stay as files. Afterwards, move the app to the Trash.";
+            if let Some(yes) = confirm(
+                ctx,
+                "uninstall",
+                "Remove from this Mac?",
+                body,
+                (Tone::DangerFill, "Remove"),
+            ) {
+                self.uninstall(yes);
+            }
+        }
     }
 
     /// New Connection: the connection types as a list on the left (more types only add rows), the selected type's
@@ -1097,6 +1111,24 @@ impl App {
                     }
                 }
             });
+        });
+        #[cfg(target_os = "macos")]
+        theme::card(ui, |ui| {
+            theme::card_title(
+                ui,
+                "Uninstall",
+                Some(
+                    "Moving the app to the Trash leaves its helper registered and your passwords in the \
+                     keychain. This removes both first.",
+                ),
+            );
+            if let Some(done) = &self.uninstalled {
+                ui.label(done);
+            } else if theme::button(ui, !self.busy(), icon::TRASH, "Remove from this Mac…")
+                .clicked()
+            {
+                self.confirm_uninstall = true;
+            }
         });
         ui.add_space(2.0);
         ui.label(theme::weak(

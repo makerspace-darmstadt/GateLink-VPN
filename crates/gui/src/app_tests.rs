@@ -89,6 +89,46 @@ fn save_puts_psk_in_keyring_not_in_file() {
     assert!(!file().contains("s3cret"));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn uninstall_deletes_saved_secrets_keeps_files_and_waits_for_a_disconnect() {
+    let _t = TempConfig::new();
+    let store = MemoryStore::default();
+    let mut app = app_with(&store);
+    app.cfg.profiles[0].psk = "s3cret".into();
+    app.save();
+    let id = app.cfg.profiles[0].id.clone();
+    let before = file();
+
+    // "Cancel" changes nothing
+    app.confirm_uninstall = true;
+    app.uninstall(false);
+    assert!(!app.confirm_uninstall && app.uninstalled.is_none());
+    assert!(store.get(&id, Kind::Psk).unwrap().is_some());
+
+    // not while a connection is up
+    app.state = State::Connected;
+    app.uninstall(true);
+    assert!(app.uninstalled.is_none());
+    assert!(
+        app.settings_error
+            .as_deref()
+            .is_some_and(|e| e.contains("disconnect first"))
+    );
+    assert!(store.get(&id, Kind::Psk).unwrap().is_some());
+
+    app.state = State::Idle;
+    app.uninstall(true);
+    assert_eq!(store.get(&id, Kind::Psk).unwrap(), None);
+    assert!(app.settings_error.is_none());
+    assert!(
+        app.uninstalled
+            .as_deref()
+            .is_some_and(|m| m.contains("Trash"))
+    );
+    assert_eq!(file(), before, "the connections' files stay");
+}
+
 #[test]
 fn restart_fills_secrets() {
     let _t = TempConfig::new();

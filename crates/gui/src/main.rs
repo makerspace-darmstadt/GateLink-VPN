@@ -156,6 +156,12 @@ struct App {
     confirm_regen: bool,
     /// Open folder failed; shown on the settings page until the next success
     settings_error: Option<String>,
+    /// "Remove from this Mac?" dialog is open
+    #[cfg(target_os = "macos")]
+    confirm_uninstall: bool,
+    /// what the uninstall did, shown on the settings page
+    #[cfg(target_os = "macos")]
+    uninstalled: Option<String>,
     share_error: Option<String>,
     confirm_delete: bool,
     stats: (u64, u64),
@@ -263,6 +269,10 @@ impl App {
             show_settings: false,
             confirm_regen: false,
             settings_error: None,
+            #[cfg(target_os = "macos")]
+            confirm_uninstall: false,
+            #[cfg(target_os = "macos")]
+            uninstalled: None,
             share_error: None,
             confirm_delete: false,
             stats: (0, 0),
@@ -455,6 +465,57 @@ impl App {
             }
         }
         self.confirm_regen = false;
+    }
+
+    /// Answer to "Remove from this Mac?": take the helper out of the system and the saved secrets out of the
+    /// keychain. The connections' files stay (the message says where); the app itself goes to the Trash by
+    /// the user's hand. Nothing is removed while a connection is up.
+    #[cfg(target_os = "macos")]
+    fn uninstall(&mut self, confirmed: bool) {
+        self.confirm_uninstall = false;
+        if !confirmed {
+            return;
+        }
+        if self.busy() {
+            self.settings_error = Some(diag(
+                "error",
+                "nothing was removed",
+                "a connection is still up",
+                "disconnect first, then try again",
+            ));
+            return;
+        }
+        let mut failed = Vec::new();
+        // a copy that isn't the app bundle (a development build) registered nothing
+        if fgipsec_platform_macos::service::bundled()
+            && let Err(e) = fgipsec_platform_macos::service::remove()
+        {
+            failed.push(format!("the VPN helper: {e}"));
+        }
+        if let Some(store) = &self.keyring {
+            // secrets are stored under the ids of saved profiles; unsaved ones have none
+            for p in self.saved.profiles.iter().chain(&self.cfg.profiles) {
+                if let Err(e) = store.delete_profile(&p.id) {
+                    failed.push(format!("saved secrets of “{}”: {e}", p.name));
+                }
+            }
+        }
+        failed.dedup();
+        if failed.is_empty() {
+            self.settings_error = None;
+            self.uninstalled = Some(format!(
+                "The VPN helper and the saved passwords are removed. Quit the app now and move it to the Trash. \
+                 Your connections stay in {}; delete that folder too if you don't want them back.",
+                Paths::from_env().config_dir.display()
+            ));
+        } else {
+            self.settings_error = Some(diag(
+                "error",
+                "not everything could be removed",
+                &failed.join("; "),
+                "try again; saved passwords can also be deleted in Keychain Access (search for “FG IPsec Client”)",
+            ));
+        }
     }
 
     /// Open folder button.
