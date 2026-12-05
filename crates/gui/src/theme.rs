@@ -802,12 +802,22 @@ fn card_frame(t: Tokens) -> Frame {
 
 /// A rounded, bordered box for one group of things.
 pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    card_frame(tokens(ui))
+    /// between the last field or text in a card and its lower edge
+    const BOTTOM: f32 = 22.0;
+    let mut card = card_frame(tokens(ui))
         .inner_margin(Margin::symmetric(CARD_PADDING, 16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui);
-        });
+        .begin(ui);
+    {
+        let ui = &mut card.content_ui;
+        ui.set_width(ui.available_width());
+        add(ui);
+    }
+    // a card that ends in the line kept free for a field's warning has that much space already; the same
+    // whether the line is empty or not, so a warning doesn't change the card's height
+    let end = card.content_ui.min_rect().bottom();
+    let reserved = crate::form::reserved_above(ui.ctx(), end);
+    card.frame.inner_margin.bottom = (BOTTOM - reserved).clamp(0.0, BOTTOM).round() as i8;
+    card.end(ui);
 }
 
 /// Title and an optional one-line explanation at the top of a card.

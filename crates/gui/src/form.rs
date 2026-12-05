@@ -238,7 +238,7 @@ pub fn column_help<R>(
 ) -> R {
     ui.vertical(|ui| {
         ui.set_width(width.min(ui.available_width()));
-        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.spacing_mut().item_spacing.y = GAP;
         ui.label(crate::theme::caption(ui, label));
         let (r, warning) = add(ui);
         slot(ui, warning.as_deref(), help);
@@ -269,8 +269,43 @@ pub fn slot(ui: &mut egui::Ui, warning: Option<&str>, help: &str) {
                 )
                 .on_hover_text(text);
             }
+            // remember the stretch of warning lines this one is the end of, for `reserved_above`
+            let rect = ui.min_rect();
+            ui.ctx().data_mut(|d| {
+                let run = d.get_temp_mut_or_default::<WarningLines>(egui::Id::NULL);
+                // right below the last one (a field in a group that has a line of its own)
+                let joins = run.bottom > run.top && (rect.top() - run.bottom).abs() <= 8.0;
+                *run = WarningLines {
+                    top: if joins { run.top } else { rect.top() - GAP },
+                    bottom: rect.bottom(),
+                };
+            });
         },
     );
+}
+
+/// Between a field and its warning line (`column_help`).
+const GAP: f32 = 4.0;
+
+/// The last warning lines drawn (one, or several right below each other), with the gap above them.
+#[derive(Clone, Copy, Default)]
+struct WarningLines {
+    top: f32,
+    bottom: f32,
+}
+
+/// How much space ending at height `y` is the warning line of the field drawn last (0 when something else was
+/// drawn there): a card that ends in one needs that much less padding.
+pub fn reserved_above(ctx: &egui::Context, y: f32) -> f32 {
+    let run = ctx.data(|d| {
+        d.get_temp::<WarningLines>(egui::Id::NULL)
+            .unwrap_or_default()
+    });
+    if (run.bottom - y).abs() < 1.0 {
+        run.bottom - run.top
+    } else {
+        0.0
+    }
 }
 
 /// `slot` without help.
