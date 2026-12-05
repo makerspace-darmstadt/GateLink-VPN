@@ -24,6 +24,9 @@
               <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="FG IPsec Client"
                         WorkingDirectory="INSTALLDIR" Icon="fgipsec.ico" Advertise="yes"/>
             </File>
+            <!-- the name Windows shows on the app's notifications (crates/gui/src/notify.rs uses this id) -->
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Classes\AppUserModelId\org.fgipsec.app"
+                           Name="DisplayName" Type="string" Value="FG IPsec Client"/>
             <ServiceInstall Id="Service" Name="fgipsec" DisplayName="FG IPsec Client"
                             Description="Sets up the VPN tunnel for the FG IPsec Client app."
                             Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="--service"/>

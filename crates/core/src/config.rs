@@ -643,6 +643,8 @@ pub struct Config {
     /// FortiClient installation UID presented to the FortiGate (SAML UID + EAP identity)
     pub uid: ClientUid,
     pub verbose: bool,
+    /// show "connected" and "connection lost" as notifications of the system while the window isn't in front
+    pub notifications: bool,
     pub show_log: bool,
     /// profile files that couldn't be parsed: name -> id; Save leaves them alone
     pub unreadable: BTreeMap<String, String>,
@@ -661,6 +663,7 @@ impl Default for Config {
             selected: 0,
             uid: ClientUid::generate().expect(RNG_FAILED),
             verbose: false,
+            notifications: true,
             show_log: false,
             unreadable: BTreeMap::new(),
             orphans: Vec::new(),
@@ -670,7 +673,7 @@ impl Default for Config {
     }
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct AppFile {
     #[serde(
@@ -679,6 +682,17 @@ struct AppFile {
     )]
     uid: Option<ClientUid>,
     verbose: bool,
+    notifications: bool,
+}
+
+impl Default for AppFile {
+    fn default() -> Self {
+        Self {
+            uid: None,
+            verbose: false,
+            notifications: true,
+        }
+    }
 }
 
 /// state.json
@@ -1093,6 +1107,7 @@ impl Config {
                 .uid
                 .unwrap_or_else(|| ClientUid::generate().expect(RNG_FAILED)),
             verbose: app.verbose,
+            notifications: app.notifications,
             show_log: state.show_log,
             unreadable,
             orphans,
@@ -1173,6 +1188,7 @@ impl Config {
         let app = AppFile {
             uid: Some(self.uid),
             verbose: self.verbose,
+            notifications: self.notifications,
         };
         write_private(&paths.config_file(), sparse(&app).as_bytes())?;
         for o in saved

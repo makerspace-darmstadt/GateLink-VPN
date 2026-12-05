@@ -10,9 +10,14 @@ license.workspace = true
 fgipsec-core.workspace = true
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "wayland", "x11"] }
 env_logger = { version = "0.11.11", default-features = false, features = ["auto-color", "humantime"] }
+log = "0.4"
 opener = { version = "0.9.0", features = ["reveal"] }
 # the system's "open file" dialog: the CA file, importing a connection
 rfd = "0.18"
+# "connected" and "connection lost" while the window isn't in front
+notify-rust = { version = "4.19", default-features = false, features = ["z"] }
+# the icon in the menu bar / notification area; on Linux a StatusNotifierItem over D-Bus (no GTK)
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 fgipsec-helper.workspace = true

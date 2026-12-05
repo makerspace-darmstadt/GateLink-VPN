@@ -1104,6 +1104,15 @@ impl App {
             );
         });
         theme::card(ui, |ui| {
+            theme::card_title(ui, "Notifications", None);
+            theme::toggle(
+                ui,
+                &mut self.cfg.notifications,
+                "Notify when a connection comes up or ends",
+                Some("Shown by your system while this window isn't in front."),
+            );
+        });
+        theme::card(ui, |ui| {
             theme::card_title(
                 ui,
                 "Settings Folder",

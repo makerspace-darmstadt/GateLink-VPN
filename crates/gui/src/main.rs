@@ -7,8 +7,10 @@
 
 mod form;
 mod glide;
+mod notify;
 mod picker;
 mod theme;
+mod tray;
 mod view;
 
 #[cfg(test)]
@@ -183,6 +185,8 @@ struct App {
     new_connection: Option<NewConnection>,
     /// the system's file dialog, for the CA file and for importing a connection
     file_dialog: picker::FileDialog,
+    /// the icon in the menu bar or tray; None in tests and where the desktop has no place for one
+    tray: Option<tray::Tray>,
 }
 
 /// The open New Connection dialog: a list of connection types, and the selected type's first settings.
@@ -295,6 +299,7 @@ impl App {
             glide: glide::Glide::default(),
             new_connection: None,
             file_dialog: picker::FileDialog::default(),
+            tray: None,
         };
         if !config_path().exists() {
             app.save(); // writes the generated UID on first start
@@ -654,7 +659,11 @@ impl App {
             State::Elevating
         };
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        // tests have no desktop to notify
+        let notifier =
+            notify::Notifier::new(p.name.to_string(), self.cfg.notifications && !cfg!(test));
         let send = Arc::new(move |e: Event| {
+            notifier.on(&e, ctx.input(|i| i.focused));
             let _ = tx.send(e);
             ctx.request_repaint();
         });
@@ -665,6 +674,48 @@ impl App {
         if let Some(s) = &self.session {
             s.disconnect();
             self.state = State::Disconnecting;
+        }
+    }
+
+    /// What the tray icon and its menu say now.
+    fn tray_status(&self) -> tray::Status {
+        let p = &self.cfg.profiles[if self.busy() {
+            self.profile_connected
+        } else {
+            self.cfg.selected
+        }];
+        tray::Status {
+            line: format!("{}: {}", p.name, self.state.label(p.vpn.kind())),
+            action: match self.state {
+                State::Idle => format!("Connect {}", p.name),
+                State::Connected => "Disconnect".into(),
+                State::Disconnecting => "Disconnecting…".into(),
+                _ => "Cancel".into(),
+            },
+            up: self.state == State::Connected,
+        }
+    }
+
+    /// Something chosen in the tray icon's menu.
+    fn on_tray(&mut self, command: tray::Command, ctx: &egui::Context, problems: &[Problem]) {
+        let show = |ctx: &egui::Context| {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        };
+        match command {
+            tray::Command::Show => show(ctx),
+            tray::Command::Toggle => match self.state {
+                // what blocks Connect is marked in the window
+                State::Idle if self.blocks_connect(problems) => show(ctx),
+                State::Idle => self.connect(ctx),
+                State::Disconnecting => {}
+                _ => self.disconnect(),
+            },
+            // through the "unsaved changes" question, like the window's close button
+            tray::Command::Quit => {
+                show(ctx);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
     }
 
@@ -801,6 +852,13 @@ impl eframe::App for App {
             self.picked(pick, file);
         }
         let problems = self.problems();
+        while let Some(c) = self.tray.as_ref().and_then(tray::Tray::command) {
+            self.on_tray(c, &ctx, &problems);
+        }
+        let status = self.tray_status();
+        if let Some(t) = &mut self.tray {
+            t.set(&status);
+        }
         if std::mem::take(&mut self.want_attention) {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
                 egui::UserAttentionType::Informational,
@@ -882,7 +940,9 @@ fn main() -> eframe::Result<()> {
         opts,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);
-            Ok(Box::new(App::new()))
+            let mut app = App::new();
+            app.tray = tray::Tray::new(&cc.egui_ctx);
+            Ok(Box::new(app))
         }),
     )
 }
