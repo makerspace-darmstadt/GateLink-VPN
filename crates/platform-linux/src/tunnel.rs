@@ -201,6 +201,7 @@ mod tests {
             remote_ts: remote_ts.iter().map(|t| t.parse().unwrap()).collect(),
             split_include: vec![],
             dns: vec![],
+            dns_domains: vec![],
         }
     }
 

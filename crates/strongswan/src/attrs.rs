@@ -2,7 +2,7 @@
 //! configuration attributes stock strongSwan doesn't request, one `<type> <hex>` line each. The file is written by
 //! charon from what the gateway sent, so every line is checked and anything else is skipped.
 
-use fgipsec_core::net::{Ipv4Net, Ipv6Net};
+use fgipsec_core::net::{DnsName, Ipv4Net, Ipv6Net};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
@@ -14,6 +14,11 @@ const INTERNAL_IP6_SUBNET: u32 = 15;
 /// DNS itself (`plugins.fgattr.dns`).
 const INTERNAL_IP4_DNS: u32 = 3;
 const INTERNAL_IP6_DNS: u32 = 10;
+/// INTERNAL_DNS_DOMAIN (RFC 8598): a domain to resolve through the VPN's DNS servers, one name per attribute as
+/// plain text (FortiOS: `internal-domain-list`).
+const INTERNAL_DNS_DOMAIN: u32 = 25;
+/// More DNS domains than a profile may name; the rest is dropped.
+pub const MAX_DOMAINS: usize = DnsName::MAX_LIST;
 /// More DNS servers than a resolver uses; the rest is dropped.
 pub const MAX_DNS: usize = 8;
 /// More split networks than any gateway sends; the rest is dropped.
@@ -27,14 +32,17 @@ pub struct Pushed {
     pub split_include6: Vec<Ipv6Net>,
     /// the VPN's DNS servers, in the order sent
     pub dns: Vec<IpAddr>,
+    /// the domains to resolve through those servers, in the order sent
+    pub dns_domains: Vec<DnsName>,
 }
 
-/// The split-include networks in `text`, in the order sent, without repeats. Lines that are something else or
-/// malformed go to `log` and are skipped.
+/// The split-include networks, DNS servers and DNS domains in `text`, each in the order sent, without repeats.
+/// Lines that are something else or malformed go to `log` and are skipped.
 pub fn parse(text: &str, log: &dyn Fn(String)) -> Pushed {
     let mut nets = Vec::new();
     let mut nets6 = Vec::new();
     let mut dns = Vec::new();
+    let mut domains = Vec::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let parsed = line
             .split_once(' ')
@@ -66,6 +74,14 @@ pub fn parse(text: &str, log: &dyn Fn(String)) -> Pushed {
                     shown(hex)
                 )),
             },
+            Some((INTERNAL_DNS_DOMAIN, hex)) => match domain(hex) {
+                Some(d) if domains.contains(&d) || domains.len() >= MAX_DOMAINS => {}
+                Some(d) => domains.push(d),
+                None => log(format!(
+                    "ignoring a DNS domain the gateway sent malformed: {}",
+                    shown(hex)
+                )),
+            },
             Some((t, _)) => log(format!("ignoring pushed attribute {t}")),
             None => log(format!(
                 "ignoring a malformed attribute line: {}",
@@ -77,7 +93,27 @@ pub fn parse(text: &str, log: &dyn Fn(String)) -> Pushed {
         split_include: nets,
         split_include6: nets6,
         dns,
+        dns_domains: domains,
     }
+}
+
+/// One DNS name in hex, as FortiOS sends it: the plain text, no length bytes, no terminator. A trailing dot
+/// (RFC 8598 forbids it) is accepted; names are lower-cased. Anything that isn't a host name is refused, so a
+/// value can't carry a wildcard, a space or a control character into the resolver configuration.
+fn domain(hex: &str) -> Option<DnsName> {
+    // 253 characters and a dot
+    if hex.is_empty()
+        || hex.len() > 2 * 254
+        || !hex.len().is_multiple_of(2)
+        || !hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
+        .collect::<Option<_>>()?;
+    String::from_utf8(bytes).ok()?.parse().ok()
 }
 
 /// 4 or 16 bytes in hex. FortiOS fills unset server slots with the unspecified address: those aren't servers.
@@ -218,6 +254,76 @@ mod tests {
         assert_eq!(log.borrow().len(), 3, "{:?}", log.borrow());
         let many: String = (1..=20).map(|i| format!("3 0a0000{i:02x}\n")).collect();
         assert_eq!(super::parse(&many, &|_| {}).dns.len(), MAX_DNS);
+    }
+
+    #[test]
+    fn reads_the_dns_domains_fortios_sends() {
+        // as captured in spike D1: lab.example.com and example.com, next to the split network
+        let log = RefCell::new(Vec::new());
+        let p = super::parse(
+            "13 c0a8b300ffffff00\n25 6c61622e6578616d706c652e636f6d\n25 6578616d706c652e636f6d\n",
+            &|l| log.borrow_mut().push(l),
+        );
+        let names: Vec<&str> = p.dns_domains.iter().map(DnsName::as_str).collect();
+        assert_eq!(names, ["lab.example.com", "example.com"]);
+        assert_eq!(p.split_include.len(), 1);
+        assert!(log.borrow().is_empty(), "{:?}", log.borrow());
+    }
+
+    fn hex(s: &[u8]) -> String {
+        s.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn dns_domains_are_normalised_and_repeats_dropped() {
+        // upper case, a trailing dot, the same name again
+        let text = format!(
+            "25 {}\n25 {}\n25 {}\n",
+            hex(b"Corp.Example.COM"),
+            hex(b"corp.example.com."),
+            hex(b"corp.example.com")
+        );
+        let p = super::parse(&text, &|l| panic!("{l}"));
+        let names: Vec<&str> = p.dns_domains.iter().map(DnsName::as_str).collect();
+        assert_eq!(names, ["corp.example.com"]);
+    }
+
+    #[test]
+    fn malformed_dns_domains_are_skipped_and_logged() {
+        let long = [b'a'; 300];
+        let bad: [&[u8]; 11] = [
+            b"",
+            b"corp example.com",
+            b"corp.example.com\0",
+            b"*.example.com",
+            b"corp..example.com",
+            b"-corp.example.com",
+            b"corp.example.com\nsearch evil",
+            b"10.0.0.1",
+            b"\x04corp\x07example\x03com\0",
+            "k\u{f6}ln.example".as_bytes(),
+            &long,
+        ];
+        let mut text: String = bad.iter().map(|b| format!("25 {}\n", hex(b))).collect();
+        // odd number of digits, not hex, a sign `from_str_radix` would take
+        text.push_str("25 636\n25 zz\n25 +a\n");
+        let log = RefCell::new(Vec::new());
+        let p = super::parse(&text, &|l| log.borrow_mut().push(l));
+        assert!(p.dns_domains.is_empty(), "{:?}", p.dns_domains);
+        assert_eq!(log.borrow().len(), bad.len() + 3, "{:?}", log.borrow());
+        assert!(
+            log.borrow()
+                .iter()
+                .all(|l| l.chars().all(|c| !c.is_control()))
+        );
+    }
+
+    #[test]
+    fn the_number_of_dns_domains_is_limited() {
+        let text: String = (0..100)
+            .map(|i| format!("25 {}\n", hex(format!("d{i}.example.com").as_bytes())))
+            .collect();
+        assert_eq!(super::parse(&text, &|_| {}).dns_domains.len(), MAX_DOMAINS);
     }
 
     #[test]

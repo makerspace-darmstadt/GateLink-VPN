@@ -20,6 +20,9 @@
 //!   DNS_DOMAINS ("a.example,b.example")       macOS: set up the VPN's DNS servers for these domains (with
 //!                                             ROUTES=full for every name) and print the system's resolvers;
 //!                                             Windows: the same as a DNS policy rule, and print the policy
+//!   DNS (1)                                   the same with no domains of our own: only those the gateway pushes
+//!                                             (they are added to DNS_DOMAINS in any case, as the helper does)
+//!   RESOLVE ("host.a.example")                look this name up with the system's resolver while the tunnel is up
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 fn main() {
@@ -151,7 +154,9 @@ mod probe {
     /// DNS_DOMAINS set, or everything through the tunnel: the cases in which the VPN's DNS servers get used.
     fn wants_dns() -> bool {
         cfg!(any(target_os = "macos", windows))
-            && (var("DNS_DOMAINS").is_some() || var("ROUTES").as_deref() == Some("full"))
+            && (var("DNS_DOMAINS").is_some()
+                || var("DNS").is_some()
+                || var("ROUTES").as_deref() == Some("full"))
     }
 
     /// Three pings with `size` bytes, two seconds for each answer.
@@ -191,10 +196,13 @@ mod probe {
                 .then(|| vec![fgipsec_core::net::Ipv4Net::ALL]),
             block_ipv6: var("ROUTES").as_deref() == Some("full"),
             set_dns: wants_dns(),
-            dns_domains: var("DNS_DOMAINS")
-                .map(|l| fgipsec_core::net::DnsName::parse_list(&l))
-                .transpose()?
-                .unwrap_or_default(),
+            // the profile's domains and the gateway's, as the helper's session merges them
+            dns_domains: est.match_domains(
+                &var("DNS_DOMAINS")
+                    .map(|l| fgipsec_core::net::DnsName::parse_list(&l))
+                    .transpose()?
+                    .unwrap_or_default(),
+            ),
         };
         let log = |l: String| eprintln!("tunnel: {l}");
         #[cfg(target_os = "linux")]
@@ -249,6 +257,16 @@ mod probe {
                     "RESOLVERS\n{}",
                     String::from_utf8_lossy(&out.stdout).trim_end()
                 );
+            }
+            if let Some(name) = var("RESOLVE") {
+                use std::net::ToSocketAddrs;
+                match (name.as_str(), 0).to_socket_addrs() {
+                    Ok(a) => println!(
+                        "RESOLVE {name}: {:?}",
+                        a.map(|a| a.ip().to_string()).collect::<Vec<_>>()
+                    ),
+                    Err(e) => println!("RESOLVE {name}: FAILED ({e})"),
+                }
             }
             for (size, target) in pings {
                 let ok = ping(size, target)
@@ -331,7 +349,14 @@ mod probe {
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
             );
-            println!("DNS {:?}", est.dns);
+            println!(
+                "DNS {:?} domains={:?}",
+                est.dns,
+                est.dns_domains
+                    .iter()
+                    .map(|d| d.as_str())
+                    .collect::<Vec<_>>()
+            );
             println!(
                 "IPV6 vip={:?} remote_ts={:?} split_include={:?}",
                 est.v6.vip,

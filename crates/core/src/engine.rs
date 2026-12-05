@@ -27,6 +27,9 @@ pub struct Established {
     pub split_include: Vec<Ipv4Net>,
     /// the VPN's DNS servers, where the helper sets up DNS itself (macOS); empty where the engine does (Linux)
     pub dns: Vec<IpAddr>,
+    /// the domains the gateway wants resolved through its DNS servers (INTERNAL_DNS_DOMAIN); empty: none, or the
+    /// engine can't ask for them
+    pub dns_domains: Vec<DnsName>,
     /// the same for IPv6; all empty when the gateway gave no IPv6 address or none was asked for
     pub v6: Established6,
 }
@@ -67,6 +70,21 @@ impl Established {
         }
     }
 
+    /// The domains to resolve through the VPN's DNS servers: the profile's, then those the gateway pushed that the
+    /// profile doesn't name already, `DnsName::MAX_LIST` at most. The profile's entries always stay.
+    pub fn match_domains(&self, profile: &[DnsName]) -> Vec<DnsName> {
+        let mut all = profile.to_vec();
+        for d in &self.dns_domains {
+            if all.len() >= DnsName::MAX_LIST.max(profile.len()) {
+                break;
+            }
+            if !all.contains(d) {
+                all.push(d.clone());
+            }
+        }
+        all
+    }
+
     /// What the gateway wants routed through the tunnel: its split networks, else the traffic selectors. FortiOS
     /// leaves the selector at 0.0.0.0/0 unless Phase 2 narrows it, so the split networks are the better answer.
     pub fn gateway_routes(&self) -> &[Ipv4Net] {
@@ -95,6 +113,7 @@ pub trait Engine {
 }
 
 /// How the tunnel device is set up.
+#[derive(Clone)]
 pub struct TunnelOpts {
     pub ifname: IfName,
     pub mtu: Mtu,
@@ -102,7 +121,8 @@ pub struct TunnelOpts {
     pub routes: Option<Vec<Ipv4Net>>,
     pub block_ipv6: bool,
     pub set_dns: bool,
-    /// names to look up through the VPN's DNS servers, and to complete short names with
+    /// names to look up through the VPN's DNS servers, and to complete short names with: the profile's; the
+    /// session adds those the gateway pushed (`Established::match_domains`) before the device is configured
     pub dns_domains: Vec<DnsName>,
 }
 
@@ -160,6 +180,7 @@ mod tests {
             remote_ts: vec!["10.10.0.0/16".parse().unwrap()],
             split_include: vec![],
             dns: vec![],
+            dns_domains: vec![],
         };
         let all4 = [Ipv4Net::ALL];
         let custom = ["10.0.0.0/8".parse::<Ipv4Net>().unwrap()];
@@ -177,6 +198,39 @@ mod tests {
     }
 
     #[test]
+    fn pushed_dns_domains_are_added_to_the_profiles() {
+        let names = |v: &[&str]| -> Vec<DnsName> { v.iter().map(|d| d.parse().unwrap()).collect() };
+        let mut est = Established {
+            gateway: Ipv4Addr::new(198, 51, 100, 7),
+            v6: Established6::default(),
+            vip: Ipv4Addr::new(10, 98, 0, 2),
+            remote_ts: vec![Ipv4Net::ALL],
+            split_include: vec![],
+            dns: vec![],
+            dns_domains: names(&["b.example", "a.example", "c.example"]),
+        };
+        assert_eq!(est.match_domains(&[]), est.dns_domains);
+        assert_eq!(
+            est.match_domains(&names(&["z.example", "a.example"])),
+            names(&["z.example", "a.example", "b.example", "c.example"]),
+            "the profile's entries first and in their order, no repeats"
+        );
+        est.dns_domains.clear();
+        assert_eq!(
+            est.match_domains(&names(&["z.example"])),
+            names(&["z.example"])
+        );
+        // the list stays bounded, and never loses a profile entry
+        est.dns_domains = (0..100)
+            .map(|i| format!("d{i}.example").parse().unwrap())
+            .collect();
+        let profile = names(&["z.example"]);
+        let all = est.match_domains(&profile);
+        assert_eq!(all.len(), DnsName::MAX_LIST);
+        assert_eq!(all[0], profile[0]);
+    }
+
+    #[test]
     fn pushed_split_networks_win_over_the_traffic_selector() {
         let mut est = Established {
             gateway: Ipv4Addr::new(198, 51, 100, 7),
@@ -185,6 +239,7 @@ mod tests {
             remote_ts: vec![Ipv4Net::ALL],
             split_include: vec![],
             dns: vec![],
+            dns_domains: vec![],
         };
         assert_eq!(est.gateway_routes(), [Ipv4Net::ALL]);
         est.split_include = vec!["192.168.179.0/24".parse().unwrap()];
