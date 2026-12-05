@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FG IPsec Client
+GenericName=VPN client
+Comment=Connect to FortiGate IPsec VPNs with SAML single sign-on
+Exec=fgipsec
+Icon=fgipsec
+Terminal=false
+Categories=Network;
+Keywords=VPN;IPsec;IKEv2;SAML;SSO;FortiGate;
+StartupWMClass=fgipsec

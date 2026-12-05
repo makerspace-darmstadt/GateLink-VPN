@@ -1,0 +1,143 @@
+[package]
+name = "fgipsec"
+description = "FortiGate IPsec (IKEv2) dial-up VPN client with SAML single sign-on"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+fgipsec-core.workspace = true
+eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "wayland", "x11"] }
+env_logger = { version = "0.11.11", default-features = false, features = ["auto-color", "humantime"] }
+opener = { version = "0.9.0", features = ["reveal"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+fgipsec-helper.workspace = true
+fgipsec-platform-macos.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fgipsec-helper.workspace = true
+fgipsec-platform-linux.workspace = true
+fgipsec-strongswan.workspace = true
+
+[dev-dependencies]
+fgipsec-core = { workspace = true, features = ["testing"] }
+
+# Linux packages (packaging/linux/build.sh). One package: the app and the strongSwan it ships under /usr/lib/fgipsec,
+# built by third_party/strongswan/build-linux.sh into target/strongswan first.
+[package.metadata.deb]
+name = "fgipsec"
+maintainer = "FG IPsec Client maintainers"
+copyright = "2026 the FG IPsec Client authors; Archway VPN: 2026 Stijn van Houwelingen, Wilco van Beijnum; strongSwan: its authors (GPL-2.0-or-later)"
+extended-description = """\
+IPsec (IKEv2) client for FortiGate dial-up VPNs with SAML single sign-on, \
+post-quantum key exchange (ML-KEM) and IKE over UDP or TCP. Connections run \
+on a private strongSwan that comes with this package; root is asked for \
+through pkexec only while the tunnel is being set up."""
+section = "net"
+priority = "optional"
+depends = [
+    # dlopen()ed by winit/glutin/zbus
+    "libegl1",
+    "libgl1",
+    "libwayland-client0",
+    "libwayland-egl1",
+    "libxkbcommon0",
+    # the eframe "x11" feature: winit dlopen()s these only in an X11 session
+    "libx11-6",
+    "libx11-xcb1",
+    "libxcb1",
+    "libxcursor1",
+    "libxi6",
+    "libxkbcommon-x11-0",
+    # opens the SSO login page in the browser (opener crate)
+    "xdg-utils",
+    "libc6 (>= 2.36)",
+    "libgcc-s1",
+    # the bundled strongSwan's openssl plugin
+    "libssl3 | libssl3t64",
+    # pkexec gives the helper root; systemd and ip clean up the routes if the helper dies
+    "pkexec",
+    "systemd",
+    "iproute2",
+]
+# no Secret Service provider listed: Debian/Ubuntu have no virtual package for it
+# systemd-resolved: its resolvconf takes the VPN's DNS servers and domains
+recommends = ["libgl1-mesa-dri", "libegl-mesa0", "systemd-resolved"]
+# target/release is cargo-deb's placeholder for the real target dir; keep it as written
+assets = [
+    ["target/release/fgipsec", "usr/bin/", "755"],
+    ["../../target/strongswan/usr/lib/fgipsec/charon", "usr/lib/fgipsec/", "755"],
+    ["../../target/strongswan/usr/lib/fgipsec/lib/*", "usr/lib/fgipsec/lib/", "644"],
+    ["../../target/strongswan/usr/lib/fgipsec/plugins/*", "usr/lib/fgipsec/plugins/", "644"],
+    ["assets/fgipsec.desktop", "usr/share/applications/", "644"],
+    ["assets/fgipsec.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../../packaging/linux/org.fgipsec.helper.policy", "usr/share/polkit-1/actions/", "644"],
+    ["../../LICENSE-MIT", "usr/share/doc/fgipsec/", "644"],
+    ["../../LICENSE-APACHE", "usr/share/doc/fgipsec/", "644"],
+    ["../../target/strongswan/strongswan-COPYING", "usr/share/doc/fgipsec/", "644"],
+    ["../../target/strongswan/strongswan-LICENSE", "usr/share/doc/fgipsec/", "644"],
+    ["../../third_party/strongswan/README.md", "usr/share/doc/fgipsec/strongswan-changes.md", "644"],
+    # the bundled fonts' licences
+    ["assets/fonts/IBM-Plex-OFL.txt", "usr/share/doc/fgipsec/", "644"],
+    ["assets/fonts/Lucide-LICENSE.txt", "usr/share/doc/fgipsec/", "644"],
+    ["assets/fonts/NotoEmoji-OFL.txt", "usr/share/doc/fgipsec/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "fgipsec"
+summary = "FortiGate IPsec (IKEv2) VPN client with SAML single sign-on and post-quantum key exchange"
+license = "(MIT OR Apache-2.0) AND GPL-2.0-or-later"
+# requires below are complete; rpm's own detection only sees linked libs
+auto-req = "no"
+assets = [
+    { source = "target/release/fgipsec", dest = "/usr/bin/fgipsec", mode = "755" },
+    { source = "target/strongswan/usr/lib/fgipsec/charon", dest = "/usr/lib/fgipsec/charon", mode = "755" },
+    { source = "target/strongswan/usr/lib/fgipsec/lib/*", dest = "/usr/lib/fgipsec/lib/", mode = "755" },
+    { source = "target/strongswan/usr/lib/fgipsec/plugins/*", dest = "/usr/lib/fgipsec/plugins/", mode = "755" },
+    { source = "crates/gui/assets/fgipsec.desktop", dest = "/usr/share/applications/fgipsec.desktop", mode = "644" },
+    { source = "crates/gui/assets/fgipsec.svg", dest = "/usr/share/icons/hicolor/scalable/apps/fgipsec.svg", mode = "644" },
+    { source = "packaging/linux/org.fgipsec.helper.policy", dest = "/usr/share/polkit-1/actions/org.fgipsec.helper.policy", mode = "644" },
+    { source = "LICENSE-MIT", dest = "/usr/share/licenses/fgipsec/LICENSE-MIT", mode = "644", doc = true },
+    { source = "LICENSE-APACHE", dest = "/usr/share/licenses/fgipsec/LICENSE-APACHE", mode = "644", doc = true },
+    { source = "target/strongswan/strongswan-COPYING", dest = "/usr/share/licenses/fgipsec/strongswan-COPYING", mode = "644", doc = true },
+    { source = "target/strongswan/strongswan-LICENSE", dest = "/usr/share/licenses/fgipsec/strongswan-LICENSE", mode = "644", doc = true },
+    { source = "third_party/strongswan/README.md", dest = "/usr/share/doc/fgipsec/strongswan-changes.md", mode = "644", doc = true },
+    { source = "crates/gui/assets/fonts/IBM-Plex-OFL.txt", dest = "/usr/share/licenses/fgipsec/IBM-Plex-OFL.txt", mode = "644", doc = true },
+    { source = "crates/gui/assets/fonts/Lucide-LICENSE.txt", dest = "/usr/share/licenses/fgipsec/Lucide-LICENSE.txt", mode = "644", doc = true },
+    { source = "crates/gui/assets/fonts/NotoEmoji-OFL.txt", dest = "/usr/share/licenses/fgipsec/NotoEmoji-OFL.txt", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+# dlopen()ed by winit/glutin/zbus
+libwayland-client = "*"
+libwayland-egl = "*"
+libxkbcommon = "*"
+libglvnd-egl = "*"
+libglvnd-glx = "*"
+# the eframe "x11" feature: winit dlopen()s these only in an X11 session
+libX11 = "*"
+libX11-xcb = "*"
+libxcb = "*"
+libXcursor = "*"
+libXi = "*"
+libxkbcommon-x11 = "*"
+xdg-utils = "*"
+glibc = ">= 2.36"
+libgcc = "*"
+# the bundled strongSwan's openssl plugin links OpenSSL 3. By library name, not package: newer Fedora has OpenSSL 4 in
+# openssl-libs and OpenSSL 3 in a package of its own
+"libcrypto.so.3()(64bit)" = "*"
+# pkexec gives the helper root; systemd and ip clean up the routes if the helper dies
+polkit = "*"
+systemd = "*"
+iproute = "*"
+
+# no Secret Service provider listed: Fedora has no generic provide for it
+[package.metadata.generate-rpm.recommends]
+mesa-dri-drivers = "*"
+systemd-resolved = "*"
+
+[lints]
+workspace = true
