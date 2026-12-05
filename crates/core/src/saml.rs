@@ -87,6 +87,7 @@ pub fn callback_query(req: &[u8]) -> Result<String, &'static str> {
 
 /// The uid of the process that owns the local end `peer` of a TCP connection to `ours`, from /proc/net/tcp. Ok(None)
 /// when the connection isn't in the table (already closed, or not IPv4); Err when the table can't be read (no /proc).
+#[cfg(unix)]
 fn peer_uid(
     ours: std::net::SocketAddr,
     peer: std::net::SocketAddr,
@@ -115,6 +116,7 @@ fn peer_uid(
 /// the connection is surely still open: a connection that's gone from the table can't be told apart from another
 /// user's that sent its request and reset at once, so it counts as someone else's. Only without /proc/net/tcp is
 /// there nothing to check.
+#[cfg(unix)]
 fn from_another_user(ours: std::net::SocketAddr, peer: std::net::SocketAddr) -> bool {
     // SAFETY: geteuid has no preconditions and can't fail.
     let me = unsafe { libc::geteuid() };
@@ -123,6 +125,14 @@ fn from_another_user(ours: std::net::SocketAddr, peer: std::net::SocketAddr) -> 
         Ok(None) => true,
         Err(_) => false,
     }
+}
+
+/// Windows: not checked yet (it needs the connection's owning process from the TCP table and that process's
+/// user). Until then another user's process on the same PC could answer the callback first; the sign-in
+/// account is still compared with the one the connection used before (`SsoUsers`).
+#[cfg(not(unix))]
+fn from_another_user(_ours: std::net::SocketAddr, _peer: std::net::SocketAddr) -> bool {
+    false
 }
 
 pub struct SamlParams {

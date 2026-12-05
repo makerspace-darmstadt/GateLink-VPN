@@ -15,6 +15,7 @@ use crate::net::{DnsName, PpkId, Transport};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -720,12 +721,26 @@ fn xdg_dir(
 
 impl Paths {
     pub fn from_env() -> Self {
-        let xdg = |var: &str, fallback: &str| {
-            xdg_dir(std::env::var_os(var), std::env::var_os("HOME"), fallback)
+        // Windows: the roaming application data folder for settings, the local one for state; the XDG
+        // variables still win when set (tests use them)
+        #[cfg(windows)]
+        let (home, config, state) = (
+            None,
+            std::env::var_os("APPDATA").map(PathBuf::from),
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        );
+        #[cfg(not(windows))]
+        let (home, config, state) = (std::env::var_os("HOME"), None::<PathBuf>, None::<PathBuf>);
+        let dir = |var: &str, fallback: &str, own: Option<PathBuf>| match std::env::var_os(var)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            Some(p) => p,
+            None => own.unwrap_or_else(|| xdg_dir(None, home.clone(), fallback)),
         };
         Self {
-            config_dir: xdg("XDG_CONFIG_HOME", ".config").join("fgipsec"),
-            state_dir: xdg("XDG_STATE_HOME", ".local/state").join("fgipsec"),
+            config_dir: dir("XDG_CONFIG_HOME", ".config", config).join("fgipsec"),
+            state_dir: dir("XDG_STATE_HOME", ".local/state", state).join("fgipsec"),
         }
     }
     pub fn config_file(&self) -> PathBuf {
@@ -882,23 +897,24 @@ fn read<T>(
         .ok()
 }
 
-/// Atomic write with 0600 permissions, in a 0700 directory.
+/// Atomic write with 0600 permissions, in a 0700 directory. On Windows the files are in the user's own
+/// application data folder, which other users can't read as it is.
 fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
     let run = || -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
+            #[cfg(unix)]
             let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
         }
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(".tmp");
         let tmp = PathBuf::from(tmp);
         {
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&tmp)?;
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            o.mode(0o600);
+            let mut f = o.open(&tmp)?;
             f.write_all(data)?;
             f.sync_all()?;
         }
@@ -1373,6 +1389,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn files_are_private() {
         let t = Tmp::new();
         let c = Config::default();
