@@ -528,11 +528,13 @@ impl App {
                         }
                         // only the rows in view are laid out: a verbose connect logs thousands of lines; long lines scroll
                         // sideways instead of wrapping, so every row has the same height
+                        // no gap between rows, and set out here: show_rows works out which rows are in view from
+                        // the row height plus this gap
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         egui::ScrollArea::both()
                             .stick_to_bottom(true)
                             .auto_shrink([false, false])
                             .show_rows(ui, row_height, self.log.len(), |ui, rows| {
-                                ui.spacing_mut().item_spacing.y = 0.0;
                                 for l in &self.log[rows] {
                                     let c = if l.starts_with("ERROR") {
                                         t.danger

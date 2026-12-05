@@ -1954,3 +1954,76 @@ fn the_ppk_identity_counts_only_while_the_ppk_is_on() {
     assert!(Field::PpkId.in_use(&p));
     assert!(p.problems().contains(&config::PPK_NEEDS_ID));
 }
+
+#[test]
+fn the_log_fills_its_panel_down_to_the_last_line() {
+    let _t = TempConfig::new();
+    let mut app = app_with(&MemoryStore::default());
+    for i in 0..300 {
+        app.push_log(format!("line {i}"));
+    }
+    app.cfg.show_log = true;
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    const HEIGHT: f32 = 760.0;
+    let frame = |app: &mut App, events: Vec<egui::Event>| {
+        let mut ef = eframe::Frame::_new_kittest();
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, HEIGHT),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(app, ui, &mut ef),
+        );
+        let nodes = out
+            .platform_output
+            .accesskit_update
+            .take()
+            .map(|u| u.nodes)
+            .unwrap_or_default();
+        out.drop_without_applying_deltas();
+        nodes
+    };
+    let y_of = |nodes: &[(egui::accesskit::NodeId, egui::accesskit::Node)], label: &str| {
+        nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(label) || n.value() == Some(label))
+            .and_then(|(_, n)| n.bounds())
+    };
+    let check = |nodes: &[(egui::accesskit::NodeId, egui::accesskit::Node)], what: &str| {
+        let last =
+            y_of(nodes, "line 299").unwrap_or_else(|| panic!("{what}: the last line is in view"));
+        // below it: the frame's and the panel's margins, no empty rows
+        assert!(
+            last.y1 > f64::from(HEIGHT) - 40.0,
+            "{what}: the last line ends at {}",
+            last.y1
+        );
+    };
+    for _ in 0..3 {
+        frame(&mut app, vec![]);
+    }
+    let nodes = frame(&mut app, vec![]);
+    check(&nodes, "as opened");
+    // drag the panel's upper edge up: a much taller log
+    let edge = y_of(&nodes, "Clear").unwrap().y0 as f32 - 17.0;
+    let at = |y: f32| egui::Event::PointerMoved(egui::pos2(500.0, y));
+    let press = |y: f32, pressed| egui::Event::PointerButton {
+        pos: egui::pos2(500.0, y),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    frame(&mut app, vec![at(edge)]);
+    frame(&mut app, vec![press(edge, true)]);
+    frame(&mut app, vec![at(edge - 300.0)]);
+    frame(&mut app, vec![press(edge - 300.0, false)]);
+    let nodes = frame(&mut app, vec![]);
+    let top = y_of(&nodes, "Clear").unwrap().y0;
+    assert!(top < 320.0, "the panel grew: its header is at {top}");
+    check(&nodes, "after making it taller");
+}
