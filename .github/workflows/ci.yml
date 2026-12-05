@@ -1,0 +1,140 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# a new push to a pull request cancels the run for the previous one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # keep in step with rust-version in Cargo.toml
+  MSRV: "1.95"
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows joins when the core builds there (Phase 4)
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the version and components in rust-toolchain.toml
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: cargo fmt
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # the entry point the fuzz targets in fuzz/ build against
+      - name: cargo clippy (fuzzing feature)
+        run: cargo clippy --locked -p fgipsec-strongswan --all-targets --features fuzzing -- -D warnings
+      - name: cargo test
+        run: cargo test --locked --workspace
+      - name: cargo doc
+        run: cargo doc --locked --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  typos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: crate-ci/typos@7f9d0819ca1c008ade73f4b41fa9d258d48f605b # v1.51.1
+
+  # the oldest Rust that Cargo.toml's rust-version promises
+  msrv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.MSRV }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: cargo check
+        run: cargo check --locked --workspace --all-targets
+        env:
+          # instead of the version in rust-toolchain.toml
+          RUSTUP_TOOLCHAIN: ${{ env.MSRV }}
+
+  # the #[ignore]d netlink and tunnel tests, each in a throwaway network namespace (scripts/netns-test.sh)
+  netns:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the version and components in rust-toolchain.toml
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Ubuntu 24.04's AppArmor blocks the unprivileged user namespaces that unshare -rn needs
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Kernel tests
+        run: ./scripts/netns-test.sh
+
+  # the deb and rpm with the bundled strongSwan (packaging/linux/build.sh), so a change that breaks them shows here
+  # and not at release time
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Debian 12 (glibc 2.36, OpenSSL 3.0): the packages then run on every distro at least that new. Tag plus digest
+    # of the multi-arch index; keep the Rust version in step with rust-toolchain.toml.
+    container:
+      image: docker.io/library/rust:1.96.0-bookworm@sha256:5e2214abe154fe26e39f64488952e5c991eeed1d6d6da7cc8381ae83927f0cfc
+      # for the install test: charon's userspace ESP plugin opens a TUN device when it loads
+      options: --cap-add NET_ADMIN --device /dev/net/tun
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
+        with:
+          tool: cargo-deb@3.8.0,cargo-generate-rpm@0.21.0
+      - name: Build the packages
+        run: sh packaging/linux/build.sh
+      - name: What is in them
+        run: |
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+      # on Debian 12, the oldest system the packages are for
+      - name: Install the deb and check it
+        run: sh packaging/linux/install-test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/*
+          if-no-files-found: error
+
+  zizmor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      security-events: write # upload-sarif (used by zizmor-action) uploads the findings to code scanning
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@53290badfa369cb0bf7ad16342cb62c2fa47ac7b # v0.8.0
