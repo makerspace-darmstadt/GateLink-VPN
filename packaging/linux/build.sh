@@ -20,8 +20,9 @@ work=$target/strongswan-build
 stage=$root/target/strongswan
 
 # fresh directories: move what an earlier run left out of the way, inside the target directory
-old=$target/strongswan-old.$$
-mkdir -p "$old" "$root/target"
+# (a new name each run: the target directory is a volume that outlives the container, and process ids repeat there)
+mkdir -p "$target" "$root/target"
+old=$(mktemp -d "$target/strongswan-old.XXXXXX")
 [ ! -e "$work" ] || mv "$work" "$old/build"
 [ ! -e "$stage" ] || mv "$stage" "$old/stage"
 mkdir -p "$work" "$stage"
