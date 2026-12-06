@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! One VICI packet payload (what follows the length prefix) from charon, and its body as the message shapes the
 //! backend deserializes (`Status`, `list-sa`, `ike-updown`, `stats`, `control-log`).
 #![no_main]

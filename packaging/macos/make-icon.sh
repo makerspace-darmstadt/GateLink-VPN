@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Make packaging/macos/AppIcon.icns from packaging/macos/icon.svg. The result is in the repository; run this
 # only after the drawing changed. Run from the repository root; needs the Xcode command line tools (swift).
 set -eu

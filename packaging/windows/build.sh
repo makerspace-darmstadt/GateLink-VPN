@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build the Windows installer (x64) on any machine with Docker: strongSwan, the program, then the MSI.
 # Run from the repository root:
 #
@@ -43,8 +44,10 @@ run sh -c 'cargo build --release --locked --target x86_64-pc-windows-gnullvm -p 
 SW=$ROOT/target/strongswan-windows
 cp "$SW"/*.exe "$SW"/*.dll "$WINTUN" "$STAGE/strongswan/"
 cp "$SW"/licenses/* "$STAGE/licenses/"
-cp LICENSE-MIT "$STAGE/licenses/LICENSE-MIT.txt"
-cp LICENSE-APACHE "$STAGE/licenses/LICENSE-APACHE.txt"
+cp LICENSE "$STAGE/licenses/LICENSE.txt"
+cp NOTICE.md "$STAGE/licenses/NOTICE.md"
+cp THIRD-PARTY-NOTICES.txt "$STAGE/licenses/THIRD-PARTY-NOTICES.txt"
+cp LICENSES/Archway-MIT.txt "$STAGE/licenses/Archway-MIT.txt"
 cp third_party/strongswan/README.md "$STAGE/licenses/strongswan-changes.md"
 cp "$WINTUN_LICENSE" "$STAGE/licenses/wintun-LICENSE.txt"
 cp crates/gui/assets/fonts/IBM-Plex-OFL.txt crates/gui/assets/fonts/Lucide-LICENSE.txt \

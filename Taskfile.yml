@@ -40,6 +40,7 @@ tasks:
       - task: linux
       - task: macos
       - task: windows
+      - task: sources
       - task: checksums
         vars: { VERSION: "{{.VERSION}}" }
       - task: tag
@@ -89,6 +90,8 @@ tasks:
     desc: Tests and lints, on macOS and in a Linux container
     cmds:
       - cargo fmt --all --check
+      # the notices of the Rust libraries, which go into every package, match Cargo.lock
+      - python3 scripts/third-party-notices.py --check
       - cargo clippy --workspace --all-targets -- -D warnings
       - cargo test --workspace
       - >-
@@ -113,7 +116,7 @@ tasks:
     cmds:
       - |
         mkdir -p dist/previous
-        for f in dist/*.deb dist/*.rpm dist/*.dmg dist/*.msi; do
+        for f in dist/*.deb dist/*.rpm dist/*.dmg dist/*.msi dist/fgipsec-*-source.tar.gz; do
           [ -e "$f" ] || continue
           case "$f" in *"{{.VERSION}}"*) ;; *) mv "$f" dist/previous/ ;; esac
         done
@@ -167,8 +170,19 @@ tasks:
         silent: true
       - sh packaging/windows/build.sh
 
+  notices:
+    desc: Write THIRD-PARTY-NOTICES.txt again (after a change to the dependencies)
+    cmds:
+      - cargo fetch --locked
+      - python3 scripts/third-party-notices.py
+
+  sources:
+    desc: Put the sources of this release into dist/ (ours, strongSwan's, OpenSSL's)
+    cmds:
+      - sh packaging/sources.sh
+
   checksums:
-    desc: Write dist/SHA256SUMS for all packages of this version
+    desc: Write dist/SHA256SUMS for all packages and sources of this version
     vars:
       VERSION:
         sh: echo "{{.VERSION}}" | grep . || {{.READ_VERSION}}
@@ -177,11 +191,13 @@ tasks:
         cd dist
         for f in fgipsec_{{.VERSION}}-1_arm64.deb fgipsec_{{.VERSION}}-1_amd64.deb \
                  fgipsec-{{.VERSION}}-1.aarch64.rpm fgipsec-{{.VERSION}}-1.x86_64.rpm \
-                 FG-IPsec-Client-{{.VERSION}}.dmg fgipsec-{{.VERSION}}-x64.msi; do
+                 FG-IPsec-Client-{{.VERSION}}.dmg fgipsec-{{.VERSION}}-x64.msi \
+                 fgipsec-{{.VERSION}}-source.tar.gz; do
           [ -f "$f" ] || { echo "missing: dist/$f" >&2; exit 1; }
         done
         shasum -a 256 fgipsec_{{.VERSION}}-1_*.deb fgipsec-{{.VERSION}}-1.*.rpm \
-          FG-IPsec-Client-{{.VERSION}}.dmg fgipsec-{{.VERSION}}-x64.msi > SHA256SUMS
+          FG-IPsec-Client-{{.VERSION}}.dmg fgipsec-{{.VERSION}}-x64.msi \
+          fgipsec-{{.VERSION}}-source.tar.gz strongswan-*.tar.bz2 openssl-*.tar.gz > SHA256SUMS
         cat SHA256SUMS
 
   tag:

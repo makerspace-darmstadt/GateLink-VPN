@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build "FG IPsec Client.app": the app (which is also the helper daemon), the helper's LaunchDaemon property
 # list, and strongSwan with OpenSSL, moved into the bundle. Run from the repository root:
 #
@@ -69,6 +70,23 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@MINOS@/$MINOS/g" packaging/macos/Info.pli
 lipo -create -output "$C/MacOS/fgipsec" $BINS
 cp packaging/macos/AppIcon.icns "$C/Resources/AppIcon.icns"
 cp packaging/macos/org.fgipsec.helper.bundle.plist "$C/Library/LaunchDaemons/org.fgipsec.helper.plist"
+
+echo "== licences"
+# the app's, and those of what it carries: from the sources the engine was built from
+L="$C/Resources/licenses"
+mkdir -p "$L"
+SW_SRC=$(ls -d "$ROOT"/target/strongswan-macos/strongswan-*/ | tail -1)
+SSL_SRC=$(ls -d "$ROOT"/target/openssl-macos/src-"${ARCHS%% *}"/openssl-*/ | tail -1)
+cp LICENSE "$L/LICENSE.txt"
+cp NOTICE.md "$L/NOTICE.md"
+cp THIRD-PARTY-NOTICES.txt "$L/THIRD-PARTY-NOTICES.txt"
+cp LICENSES/Archway-MIT.txt "$L/Archway-MIT.txt"
+cp "$SW_SRC/COPYING" "$L/strongswan-COPYING.txt"
+cp "$SW_SRC/LICENSE" "$L/strongswan-LICENSE.txt"
+cp "$SSL_SRC/LICENSE.txt" "$L/openssl-LICENSE.txt"
+cp third_party/strongswan/README.md "$L/strongswan-changes.md"
+cp crates/gui/assets/fonts/IBM-Plex-OFL.txt crates/gui/assets/fonts/Lucide-LICENSE.txt \
+    crates/gui/assets/fonts/NotoEmoji-OFL.txt "$L/"
 
 echo "== strongSwan and OpenSSL into the bundle"
 # One tree per processor, laid out as in the bundle and with every reference to the build prefix or to
@@ -156,8 +174,8 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
     xcrun stapler staple "$APP"
     spctl --assess --type execute -v "$APP"
     DMG="$ROOT/dist/FG-IPsec-Client-$VERSION.dmg"
-    rm -f "$DMG"
-    hdiutil create -quiet -volname "$NAME" -srcfolder "$APP" -format UDZO "$DMG"
+    # the app, a link to Applications and the window's layout
+    sh packaging/macos/dmg.sh "$APP" "$DMG"
     sign "$DMG"
     xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
     xcrun stapler staple "$DMG"

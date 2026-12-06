@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The HTTP request the browser (or anything else on the machine) sends to the local SSO callback listener: request
 //! line and query parsing, percent decoding.
 #![no_main]

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The file our charon plugin writes from the gateway's configuration attributes: any text gives at most
 //! `MAX_NETWORKS` distinct networks and `MAX_DOMAINS` distinct, valid DNS domains, and log lines without control
 //! characters.

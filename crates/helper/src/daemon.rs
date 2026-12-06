@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper as a LaunchDaemon on macOS: `fgipsec --daemon`, started by launchd as root when the app connects to
 //! the helper's socket. For every connection it checks who is calling (`peer`), then runs one session as a child
 //! process (`fgipsec --backend`) with the connection as its stdin and stdout, so the session code is the same as
@@ -96,6 +97,41 @@ fn refuse(mut stream: &UnixStream, why: &str) {
     let _ = writeln!(stream, "{}", BackendEvent::Disconnected.to_line());
 }
 
+/// The app was moved to the Trash without its uninstall: serve nobody from there, and take the helper out of the
+/// system. Whoever connected (the app, started from the Trash) is told why.
+fn leave_the_trash(listener: &UnixListener) {
+    log("the app is in the Trash: refusing requests and removing the helper's registration".into());
+    let ev = BackendEvent::Error {
+        message: fgipsec_core::diag(
+            "error",
+            "the app is in the Trash",
+            "its VPN helper doesn't run from there",
+            "move the app back to the Applications folder and start it from there",
+        ),
+    };
+    let _ = listener.set_nonblocking(true);
+    // the connection launchd started us for, and what else comes in the next moment
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(1) {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let _ = writeln!(stream, "{}", ev.to_line());
+                let _ = writeln!(stream, "{}", BackendEvent::Disconnected.to_line());
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+    clean_up();
+    if let Err(e) = fgipsec_platform_macos::service::remove() {
+        // not allowed from here: at least until the next restart, when the system looks for the app again
+        log(format!("unregistering: {e}; unloading the helper instead"));
+        let _ = Command::new("/bin/launchctl")
+            .args(["bootout", "system/org.fgipsec.helper"])
+            .env_clear()
+            .status();
+    }
+}
+
 /// Remove what a session that died left behind, unless another session runs by now (it cleaned up at its start).
 fn clean_up() {
     let Ok(_lock) = charon::lock() else {
@@ -179,6 +215,12 @@ pub fn daemon_main() -> i32 {
             }
         },
     };
+    if on_demand
+        && std::env::current_exe().is_ok_and(|exe| fgipsec_platform_macos::service::in_trash(&exe))
+    {
+        leave_the_trash(&listener);
+        return 0;
+    }
     if peer::TEAM_ID.is_none() {
         log("development build: callers are checked by user only, not by code signature".into());
     }

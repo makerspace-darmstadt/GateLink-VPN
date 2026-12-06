@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The checked value types: any text either fails to parse or gives a value whose text form parses back to the same
 //! value (what a profile file, a request line and the editor rely on).
 #![no_main]

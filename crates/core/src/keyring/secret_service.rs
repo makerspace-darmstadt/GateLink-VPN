@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Linux secret store: the session's Secret Service.
 
 use super::{Kind, SecretStore, Unavailable};

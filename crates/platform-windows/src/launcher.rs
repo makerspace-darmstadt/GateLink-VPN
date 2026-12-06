@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! How the app reaches the privileged helper on Windows: the service's named pipe (`pipe`). The request goes in
 //! as one JSON line, then the pipe stays open as the control channel; events and log lines come back on it, as
 //! with the helper's stdin and stdout on Linux.

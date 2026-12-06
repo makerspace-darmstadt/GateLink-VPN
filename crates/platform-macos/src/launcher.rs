@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! How the app reaches the privileged helper on macOS: a unix socket that the helper daemon (a LaunchDaemon,
 //! started by launchd on the first connection) listens on. The request goes in as one JSON line, then the socket
 //! stays open as the control channel; events and log lines come back on it, as with the helper's stdin and stdout

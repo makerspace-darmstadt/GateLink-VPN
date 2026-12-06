@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Editing typed settings as text. The value in `Profile`/`Config` is always valid. While the text the user typed for
 //! a field differs from it, the text lives in `Drafts`. A draft that doesn't parse shows its error under the field,
 //! keeps the last valid value, and makes the app refuse Save and Connect until it's fixed.

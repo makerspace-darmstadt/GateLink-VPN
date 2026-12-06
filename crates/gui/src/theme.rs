@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The look: colours for dark and light, fonts (IBM Plex, Lucide icons), sizes, and the widgets egui doesn't have
 //! (cards, buttons that don't change size on hover, status pill, toggle, the logo).
 
@@ -783,6 +784,66 @@ pub fn list_button(ui: &mut Ui, enabled: bool, icon: &str, text: &str) -> egui::
         galley,
         color,
     );
+    r
+}
+
+/// One of a few big choices (the first start's "New Connection"): an icon, a title and a line or two about it. The
+/// whole card is the button.
+pub fn choice_card(
+    ui: &mut Ui,
+    size: Vec2,
+    icon: &str,
+    title_text: &str,
+    text: &str,
+) -> egui::Response {
+    const PAD: f32 = 20.0;
+    const ICON: f32 = 22.0;
+    let t = tokens(ui);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title_text));
+    let (fill, line) = if r.hovered() {
+        (t.hover, t.border_strong)
+    } else {
+        (t.surface, t.border)
+    };
+    let p = ui.painter();
+    p.rect(
+        rect,
+        CornerRadius::same(CARD_RADIUS),
+        fill,
+        Stroke::new(1.0, line),
+        StrokeKind::Inside,
+    );
+    if r.has_focus() {
+        p.rect_stroke(
+            rect,
+            CornerRadius::same(CARD_RADIUS),
+            Stroke::new(2.0, t.focus),
+            StrokeKind::Inside,
+        );
+    }
+    let galley = |text: RichText, color: Color32| {
+        let g = egui::WidgetText::from(text).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Wrap),
+            size.x - 2.0 * PAD,
+            TextStyle::Body,
+        );
+        (g, color)
+    };
+    let centre = rect.min + vec2(PAD + ICON, PAD + ICON);
+    p.circle_filled(centre, ICON, t.info_fill);
+    let (g, c) = galley(glyph(ui, icon, ICON, t.focus), t.focus);
+    p.galley(centre - g.size() / 2.0, g, c);
+    let mut y = rect.top() + PAD + 2.0 * ICON + 14.0;
+    for (g, c) in [
+        galley(title(ui, title_text, 15.0), t.text),
+        galley(weak(ui, text), t.weak),
+    ] {
+        let height = g.size().y;
+        p.galley(egui::pos2(rect.left() + PAD, y), g, c);
+        y += height + 5.0;
+    }
     r
 }
 

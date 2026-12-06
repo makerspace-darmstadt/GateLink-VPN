@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What our `fgattr` plugin (third_party/strongswan/plugins/fgattr) wrote while the IKE SA came up: the
 //! configuration attributes stock strongSwan doesn't request, one `<type> <hex>` line each. The file is written by
 //! charon from what the gateway sent, so every line is checked and anything else is skipped.

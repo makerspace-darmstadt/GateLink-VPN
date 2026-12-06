@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Lab check for the engine and the tunnel device without pkexec, systemd and the GUI around them: start charon,
 //! negotiate with a real gateway, print what it assigned, optionally bring the tunnel up and ping through it,
 //! disconnect. Linux and macOS, as root (it uses /run/fgipsec, on macOS /var/run/fgipsec); Windows, as

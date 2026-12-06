@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 # The Linux strongSwan build of this client in a container, for tests against a gateway. Not the package build.
 # From the repository root: docker build -f third_party/strongswan/Dockerfile -t fgipsec-engine third_party/strongswan
 FROM debian:13-slim AS build

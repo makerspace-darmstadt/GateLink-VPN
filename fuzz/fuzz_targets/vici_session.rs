@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A whole VICI session against a charon that answers with arbitrary bytes: the input is everything the backend reads
 //! from the socket while it checks plugins, loads the connection and secrets, initiates, lists the SA and waits for
 //! events. Covers the length framing, packet decoding and every message shape, in the order the backend uses them.

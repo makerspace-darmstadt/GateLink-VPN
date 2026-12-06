@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build the Linux packages into dist/: fgipsec_<version>_<arch>.deb and fgipsec-<version>.<arch>.rpm, each with the
 # app and the strongSwan it ships (third_party/strongswan). Run from the repository root in the build container:
 #

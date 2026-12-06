@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Make packaging/windows/fgipsec.ico from the app's icon (crates/gui/assets/fgipsec-256.png): the sizes Windows
 # asks for, each stored as PNG. The result is in the repository; run this only after the drawing changed.
 # Run from the repository root, on macOS (sips resizes).

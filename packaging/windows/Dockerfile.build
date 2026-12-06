@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Cross-build environment for the Windows (x64) binaries: llvm-mingw as C toolchain and linker, Rust with the
 # x86_64-pc-windows-gnullvm target; the C runtime parts of the toolchain (libunwind) are linked in, so the
 # programs need no DLL of it. Also wixl (msitools), which makes the installer. From the repository root:

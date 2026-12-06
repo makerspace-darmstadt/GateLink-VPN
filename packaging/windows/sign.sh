@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Sign Windows programs, libraries and installers with Azure Artifact Signing (formerly Trusted Signing),
 # from any system, with Jsign. Used by build.sh:
 #

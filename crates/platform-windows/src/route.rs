@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Routes on Windows through the IP Helper API. The Wintun adapter and every route through it disappear with
 //! charon. The one route that doesn't (the gateway's own, on the physical adapter, when everything goes through
 //! the VPN) is remembered in a file so that the next start can remove it after a crash.

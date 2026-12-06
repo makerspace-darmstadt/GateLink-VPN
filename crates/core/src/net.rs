@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Typed values that reach the kernel, charon, systemd-resolved, the FortiGate or a settings file. Each type can only
 //! be built by parsing, so a value of the type is valid by construction. Parse errors are capitalised, context-free
 //! sentences: the UI shows them under a field, the loader and the backend put the field name in front.

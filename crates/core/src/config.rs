@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Settings, written when the user clicks Save (paths in `Paths`):
 //! - `config.toml`: app settings; `profiles/<name>.toml`: one per connection, shareable by copying the file.
 //!   Both only hold values that differ from the default.
@@ -615,6 +616,15 @@ impl Profile {
             psk: String::new(),
             vpn,
         }
+    }
+
+    /// Whether nothing was entered yet: the connection every start without a saved one begins with.
+    pub fn is_blank(&self) -> bool {
+        *self
+            == Self {
+                id: self.id.clone(),
+                ..Self::default()
+            }
     }
 
     /// The FortiGate settings, if it's a FortiGate connection.

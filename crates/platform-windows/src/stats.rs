@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Traffic counters of the engine's Wintun adapter, for the app's "Bytes Received / Sent". Any user may read
 //! them.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Which DNS queries go to the VPN link, set through systemd-resolved's D-Bus API (what `resolvectl domain` and
 //! `resolvectl default-route` do). Full tunnel: all of them. The profile's DNS domains: names under them, and they
 //! complete short names. The VPN's DNS servers themselves reach the

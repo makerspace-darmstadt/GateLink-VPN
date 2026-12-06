@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Windows system calls the charon lifecycle needs: a directory only the system and administrators can open,
 //! a job that ends charon with the helper, and finding a charon left behind.
 

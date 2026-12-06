@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper on Linux, run as root by `pkexec <app> --backend`: a private strongSwan charon does IKEv2 and the XFRM
 //! SAs; we add the xfrm interface, routes and DNS, then drop to the user + CAP_NET_ADMIN.
 

@@ -85,8 +85,10 @@ assets = [
     ["assets/fgipsec.desktop", "usr/share/applications/", "644"],
     ["assets/fgipsec.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["../../packaging/linux/org.fgipsec.helper.policy", "usr/share/polkit-1/actions/", "644"],
-    ["../../LICENSE-MIT", "usr/share/doc/fgipsec/", "644"],
-    ["../../LICENSE-APACHE", "usr/share/doc/fgipsec/", "644"],
+    ["../../LICENSE", "usr/share/doc/fgipsec/", "644"],
+    ["../../NOTICE.md", "usr/share/doc/fgipsec/", "644"],
+    ["../../THIRD-PARTY-NOTICES.txt", "usr/share/doc/fgipsec/", "644"],
+    ["../../LICENSES/Archway-MIT.txt", "usr/share/doc/fgipsec/", "644"],
     ["../../target/strongswan/strongswan-COPYING", "usr/share/doc/fgipsec/", "644"],
     ["../../target/strongswan/strongswan-LICENSE", "usr/share/doc/fgipsec/", "644"],
     ["../../third_party/strongswan/README.md", "usr/share/doc/fgipsec/strongswan-changes.md", "644"],
@@ -99,7 +101,8 @@ assets = [
 [package.metadata.generate-rpm]
 name = "fgipsec"
 summary = "FortiGate IPsec (IKEv2) VPN client with SAML single sign-on and post-quantum key exchange"
-license = "(MIT OR Apache-2.0) AND GPL-2.0-or-later"
+# the app, and the strongSwan it ships (which uses the system's OpenSSL here)
+license = "GPL-3.0-or-later AND GPL-2.0-or-later"
 # requires below are complete; rpm's own detection only sees linked libs
 auto-req = "no"
 assets = [
@@ -110,8 +113,10 @@ assets = [
     { source = "crates/gui/assets/fgipsec.desktop", dest = "/usr/share/applications/fgipsec.desktop", mode = "644" },
     { source = "crates/gui/assets/fgipsec.svg", dest = "/usr/share/icons/hicolor/scalable/apps/fgipsec.svg", mode = "644" },
     { source = "packaging/linux/org.fgipsec.helper.policy", dest = "/usr/share/polkit-1/actions/org.fgipsec.helper.policy", mode = "644" },
-    { source = "LICENSE-MIT", dest = "/usr/share/licenses/fgipsec/LICENSE-MIT", mode = "644", doc = true },
-    { source = "LICENSE-APACHE", dest = "/usr/share/licenses/fgipsec/LICENSE-APACHE", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/licenses/fgipsec/LICENSE", mode = "644", doc = true },
+    { source = "NOTICE.md", dest = "/usr/share/licenses/fgipsec/NOTICE.md", mode = "644", doc = true },
+    { source = "THIRD-PARTY-NOTICES.txt", dest = "/usr/share/licenses/fgipsec/THIRD-PARTY-NOTICES.txt", mode = "644", doc = true },
+    { source = "LICENSES/Archway-MIT.txt", dest = "/usr/share/licenses/fgipsec/Archway-MIT.txt", mode = "644", doc = true },
     { source = "target/strongswan/strongswan-COPYING", dest = "/usr/share/licenses/fgipsec/strongswan-COPYING", mode = "644", doc = true },
     { source = "target/strongswan/strongswan-LICENSE", dest = "/usr/share/licenses/fgipsec/strongswan-LICENSE", mode = "644", doc = true },
     { source = "third_party/strongswan/README.md", dest = "/usr/share/doc/fgipsec/strongswan-changes.md", mode = "644", doc = true },

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! App tests without a window: Save, unsaved tracking, startup and the close dialog.
 //! They use an in-memory keyring and temp config/state dirs, one test at a time (Paths::from_env() reads XDG_*).
 
@@ -40,6 +41,14 @@ impl Drop for TempConfig {
 
 fn app_with(store: &MemoryStore) -> App {
     App::with_keyring(Config::load(), Ok(Box::new(store.clone())))
+}
+
+/// As `app_with`, with a connection somebody already worked on: the editor is shown, not the first start's welcome.
+fn app_with_connection(store: &MemoryStore) -> App {
+    let mut app = app_with(store);
+    app.cfg.profiles[0].description = "the office".parse().unwrap();
+    app.saved = app.cfg.clone();
+    app
 }
 
 /// config.toml plus every profile file.
@@ -764,7 +773,7 @@ fn log_is_closed_until_asked_for() {
 #[test]
 fn settings_is_a_page_with_a_way_back() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     app_frame(&ctx, &mut app, vec![]);
@@ -784,7 +793,7 @@ fn settings_is_a_page_with_a_way_back() {
 #[test]
 fn connection_buttons_duplicate() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     app_frame(&ctx, &mut app, vec![]);
@@ -1068,7 +1077,7 @@ fn backend_events_drive_the_status() {
 #[test]
 fn problems_in_hidden_fields_are_listed_on_screen() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     // the Settings window is closed: the UID field and its warning aren't visible
     app.drafts
         .edit((DraftOwner::App, Field::Uid), "x".into(), &mut app.cfg.uid);
@@ -1191,7 +1200,7 @@ fn centre(n: &egui::accesskit::Node) -> egui::Pos2 {
 #[test]
 fn a_field_can_be_copied_from_its_right_click_menu() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     frame_focus(&ctx, &mut app, vec![]);
@@ -1237,7 +1246,7 @@ fn a_field_can_be_copied_from_its_right_click_menu() {
 #[test]
 fn typing_an_invalid_gateway_keeps_focus_and_the_label_above_the_field() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     frame_focus(&ctx, &mut app, vec![]);
@@ -1406,7 +1415,7 @@ fn hovering_a_button_does_not_move_the_others() {
 #[test]
 fn a_field_warning_does_not_move_what_is_below() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     for _ in 0..3 {
@@ -1460,7 +1469,7 @@ fn the_log_draws_only_the_lines_in_view() {
 #[test]
 fn fix_button_focuses_the_field_and_clears_on_another_connection() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     app.add_profile(Profile::default());
     let Vpn::FortiGate(f) = &mut app.cfg.profiles[0].vpn;
     f.gateway_auth.method = GatewayAuthMethod::Psk;
@@ -1611,7 +1620,7 @@ fn stat_cards_fit_the_default_window() {
 #[test]
 fn fix_button_scrolls_the_field_into_view() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     app.cfg.profiles[0].fg().sso.enabled = false;
     app.cfg.show_log = true;
     app.error = Some(diag(
@@ -1647,7 +1656,7 @@ fn fix_button_scrolls_the_field_into_view() {
 #[test]
 fn the_title_edits_the_name_and_shows_what_is_typed() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     frame_focus(&ctx, &mut app, vec![]);
@@ -1729,7 +1738,7 @@ fn waiting_for_the_browser_login_does_not_animate() {
 #[test]
 fn name_and_description_are_edited_in_one_place_the_status_card() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     frame_focus(&ctx, &mut app, vec![]);
@@ -1769,7 +1778,7 @@ fn no_engine() -> String {
 #[test]
 fn new_connection_lists_the_types_and_blocks_one_whose_engine_is_missing() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     app_frame(&ctx, &mut app, vec![]);
@@ -1849,7 +1858,7 @@ fn editor_labels(app: &mut App) -> Vec<String> {
 #[test]
 fn the_gateway_authentication_decides_which_fields_are_shown() {
     let _t = TempConfig::new();
-    let mut app = app_with(&MemoryStore::default());
+    let mut app = app_with_connection(&MemoryStore::default());
     let has = |labels: &[String], l: &str| labels.iter().any(|x| x == l);
     let labels = editor_labels(&mut app);
     assert!(has(&labels, "Override System Trust Store"));
@@ -1893,9 +1902,43 @@ fn the_gateway_authentication_decides_which_fields_are_shown() {
 }
 
 #[test]
-fn a_connection_file_is_imported_as_a_new_connection() {
+fn the_first_start_offers_new_and_import_instead_of_an_empty_form() {
     let t = TempConfig::new();
     let mut app = app_with(&MemoryStore::default());
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    app_frame(&ctx, &mut app, vec![]);
+    let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
+    assert!(button(&nodes, "New Connection").is_some());
+    assert!(button(&nodes, "Import Connection…").is_some());
+    assert!(button(&nodes, "Connect").is_none(), "no empty connection");
+    assert!(
+        !nodes.iter().any(|(_, n)| n.role() == Role::TextInput),
+        "no empty form"
+    );
+    app_frame(&ctx, &mut app, vec![click_event(&nodes, "New Connection")]);
+    assert!(app.new_connection.is_some(), "the dialog is open");
+    app.new_connection = None;
+
+    // the first connection takes the empty one's place, and the window is the usual one from then on
+    let shared = t.dir.join("Office.toml");
+    std::fs::create_dir_all(&t.dir).unwrap();
+    std::fs::write(&shared, "gateway = \"vpn.example.com\"\n").unwrap();
+    app.import_profile(&shared);
+    assert_eq!(app.cfg.profiles.len(), 1);
+    assert_eq!(app.cfg.profiles[0].name.as_str(), "Office");
+    app_frame(&ctx, &mut app, vec![]);
+    let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
+    assert!(button(&nodes, "Connect").is_some());
+    app.save();
+    assert!(app.save_error.is_none(), "{:?}", app.save_error);
+    assert!(file().contains("vpn.example.com"));
+}
+
+#[test]
+fn a_connection_file_is_imported_as_a_new_connection() {
+    let t = TempConfig::new();
+    let mut app = app_with_connection(&MemoryStore::default());
     let before = app.cfg.profiles.len();
     let dir = t.dir.join("shared");
     std::fs::create_dir_all(&dir).unwrap();

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The seams between the portable connection logic and what differs per system: the IKE engine, the tunnel device
 //! and the way the unprivileged app reaches its privileged helper.
 //!
@@ -18,8 +19,8 @@ pub const IF_ID: u32 = 0x5a17;
 /// What the gateway gave us once the tunnel is up.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Established {
-    /// the gateway's IPv4 address as the engine resolved it
-    pub gateway: Ipv4Addr,
+    /// the gateway's address as the engine resolved it: IPv6 on a network that reaches it through NAT64
+    pub gateway: IpAddr,
     pub vip: Ipv4Addr,
     /// remote traffic selectors (what the FortiGate routes through the tunnel)
     pub remote_ts: Vec<Ipv4Net>,
@@ -34,7 +35,7 @@ pub struct Established {
     pub v6: Established6,
 }
 
-/// The IPv6 side of `Established`. The gateway itself is still reached over IPv4.
+/// The IPv6 side of `Established`: what goes through the tunnel, whichever way the gateway itself is reached.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Established6 {
     pub vip: Option<Ipv6Addr>,
@@ -179,7 +180,7 @@ mod tests {
     #[test]
     fn ipv6_routes_follow_the_address_and_the_routing_choice() {
         let mut e = Established {
-            gateway: Ipv4Addr::new(198, 51, 100, 7),
+            gateway: Ipv4Addr::new(198, 51, 100, 7).into(),
             v6: Established6::default(),
             vip: Ipv4Addr::new(10, 98, 0, 2),
             remote_ts: vec!["10.10.0.0/16".parse().unwrap()],
@@ -206,7 +207,7 @@ mod tests {
     fn pushed_dns_domains_are_added_to_the_profiles() {
         let names = |v: &[&str]| -> Vec<DnsName> { v.iter().map(|d| d.parse().unwrap()).collect() };
         let mut est = Established {
-            gateway: Ipv4Addr::new(198, 51, 100, 7),
+            gateway: Ipv4Addr::new(198, 51, 100, 7).into(),
             v6: Established6::default(),
             vip: Ipv4Addr::new(10, 98, 0, 2),
             remote_ts: vec![Ipv4Net::ALL],
@@ -238,7 +239,7 @@ mod tests {
     #[test]
     fn pushed_split_networks_win_over_the_traffic_selector() {
         let mut est = Established {
-            gateway: Ipv4Addr::new(198, 51, 100, 7),
+            gateway: Ipv4Addr::new(198, 51, 100, 7).into(),
             v6: Established6::default(),
             vip: Ipv4Addr::new(10, 98, 0, 2),
             remote_ts: vec![Ipv4Net::ALL],

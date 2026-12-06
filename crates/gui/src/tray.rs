@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The icon in the menu bar (macOS), the notification area (Windows) or the system tray (Linux, where the desktop
 //! has one: a StatusNotifierItem over D-Bus). It shows whether the VPN is up, and its menu opens the window,
 //! connects or disconnects the selected connection, and quits.
@@ -15,6 +16,9 @@ pub enum Command {
     Show,
     /// connect the selected connection, or disconnect / cancel the running one
     Toggle,
+    /// ask whether to remove the app from this Mac
+    #[cfg(target_os = "macos")]
+    Uninstall,
     Quit,
 }
 
@@ -32,6 +36,10 @@ pub struct Status {
 const SHOW: &str = "show";
 const TOGGLE: &str = "toggle";
 const QUIT: &str = "quit";
+#[cfg(target_os = "macos")]
+const UNINSTALL: &str = "uninstall";
+#[cfg(target_os = "macos")]
+const UNINSTALL_TEXT: &str = "Uninstall FG IPsec Client…";
 
 pub struct Tray {
     icon: TrayIcon,
@@ -39,6 +47,37 @@ pub struct Tray {
     action: MenuItem,
     commands: Receiver<Command>,
     shown: Status,
+    /// the menu in the menu bar; it lives as long as this
+    #[cfg(target_os = "macos")]
+    _app_menu: Option<Menu>,
+}
+
+/// The app's menu in the menu bar, in place of the one the window library sets up: the same entries, and
+/// Uninstall where people look for it.
+#[cfg(target_os = "macos")]
+fn app_menu() -> Option<Menu> {
+    use tray_icon::menu::Submenu;
+    let app = Submenu::with_items(
+        "FG IPsec Client",
+        true,
+        &[
+            &PredefinedMenuItem::about(Some("About FG IPsec Client"), None),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id(UNINSTALL, UNINSTALL_TEXT, true, None),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::services(None),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::hide(Some("Hide FG IPsec Client")),
+            &PredefinedMenuItem::hide_others(None),
+            &PredefinedMenuItem::show_all(None),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::quit(Some("Quit FG IPsec Client")),
+        ],
+    )
+    .ok()?;
+    let menu = Menu::with_items(&[&app]).ok()?;
+    menu.init_for_nsapp();
+    Some(menu)
 }
 
 impl Tray {
@@ -54,9 +93,13 @@ impl Tray {
             &action,
             &MenuItem::with_id(SHOW, "Open FG IPsec Client", true, None),
             &PredefinedMenuItem::separator(),
-            &MenuItem::with_id(QUIT, "Quit", true, None),
         ])
         .ok()?;
+        #[cfg(target_os = "macos")]
+        menu.append(&MenuItem::with_id(UNINSTALL, UNINSTALL_TEXT, true, None))
+            .ok()?;
+        menu.append(&MenuItem::with_id(QUIT, "Quit", true, None))
+            .ok()?;
         let builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_tooltip("FG IPsec Client");
@@ -86,6 +129,8 @@ impl Tray {
             move |e: MenuEvent| match e.id.0.as_str() {
                 SHOW => send(Command::Show),
                 TOGGLE => send(Command::Toggle),
+                #[cfg(target_os = "macos")]
+                UNINSTALL => send(Command::Uninstall),
                 QUIT => send(Command::Quit),
                 _ => {}
             }
@@ -107,6 +152,8 @@ impl Tray {
             action,
             commands,
             shown: Status::default(),
+            #[cfg(target_os = "macos")]
+            _app_menu: app_menu(),
         })
     }
 

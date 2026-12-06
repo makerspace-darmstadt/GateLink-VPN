@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What an AIA server answers (DER, PEM or PKCS#7) and the certificate the server presents: certificate extraction
 //! and the AIA "CA Issuers" URL lookup, both on x509-parser.
 #![no_main]

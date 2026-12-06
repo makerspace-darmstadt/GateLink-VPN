@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Kernel network setup over netlink (rtnetlink, smol socket): the xfrm interface, its address, routes and the IPv6
 //! block. Every function takes typed values only and runs one blocking request; no commands, no text parsing.
 

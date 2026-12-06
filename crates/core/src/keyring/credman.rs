@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Windows secret store: generic credentials in the user's Credential Manager ("Windows Credentials"). One
 //! per profile and kind, found by its target name; the comment is the label the app gives it.
 //!

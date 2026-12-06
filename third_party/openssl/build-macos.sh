@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Build the OpenSSL that strongSwan uses in the macOS app: the pinned release, as shared libcrypto plus the
 # "legacy" module (MD4 for EAP-MSCHAPv2), for the oldest macOS the app supports. Homebrew's OpenSSL is built
 # for the build machine's own macOS version and would not load on an older one.

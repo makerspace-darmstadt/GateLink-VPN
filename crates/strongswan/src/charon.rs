@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A private strongSwan charon for one session: our own config and VICI socket under /run/fgipsec (macOS:
 //! /var/run/fgipsec), random IKE ports, no routes or addresses of its own (the helper does those on the tunnel
 //! device), and a plugin allowlist. Secrets never go into the config file; they're loaded over VICI.
@@ -1008,7 +1009,9 @@ pub fn explain_with(log: &[String], ppk: bool) -> String {
         )
     } else if has("AUTHENTICATION_FAILED")
         || has("EAP-MS-CHAPv2 failed")
-        || (has("authentication of") && has("failed"))
+        || log
+            .iter()
+            .any(|l| l.contains("authentication of") && l.contains("failed"))
     {
         (
             "the gateway refused the login",
@@ -1020,6 +1023,13 @@ pub fn explain_with(log: &[String], ppk: bool) -> String {
             "the gateway accepts none of this connection's proposals",
             "no Phase 1 or Phase 2 proposal or DH group matched the FortiGate's",
             "compare Advanced → Phase 1 and Phase 2 with the FortiGate's settings",
+        )
+    } else if has("no acceptable traffic selectors found") {
+        // the login worked; seen when charon has no local address to put the assigned one on
+        (
+            "the tunnel couldn't be set up after the login",
+            "the gateway accepted the login, but its networks and this computer's tunnel address didn't match",
+            "try another network; if it stays, send the log to your administrator",
         )
     } else if has("TS_UNACCEPTABLE") {
         (
@@ -1189,10 +1199,11 @@ pub fn established(v: &mut Vici, log: &dyn Fn(String)) -> Result<Established, St
         .iter()
         .find_map(|a| a.parse::<Ipv4Addr>().ok())
         .ok_or("the gateway assigned no IPv4 address (Mode Config)")?;
+    // IPv6 where the network reaches the gateway through NAT64
     let gateway = ike
         .remote_host
-        .parse::<Ipv4Addr>()
-        .map_err(|_| format!("gateway address {:?} isn't IPv4", ike.remote_host))?;
+        .parse::<IpAddr>()
+        .map_err(|_| format!("gateway address {:?} isn't an IP address", ike.remote_host))?;
     let vip6 = ike
         .local_vips
         .iter()
@@ -1926,7 +1937,7 @@ mod tests {
         ]);
         assert!(
             connect(&mut v, &params(), &AtomicBool::new(false), &|_| {}).is_err(),
-            "no virtual IP, IPv6 gateway: unusable"
+            "no virtual IP: unusable"
         );
         drop(v);
         assert_eq!(
@@ -1984,6 +1995,19 @@ mod tests {
         );
         assert_eq!(
             headline(&["received AUTHENTICATION_FAILED notify error"]),
+            "error: the gateway refused the login"
+        );
+        // a login that worked isn't a refused one because something else failed afterwards
+        assert_eq!(
+            headline(&[
+                "authentication of 'CN=vpn.example.com' with EAP successful",
+                "no acceptable traffic selectors found",
+                "failed to establish CHILD_SA, keeping IKE_SA",
+            ]),
+            "error: the tunnel couldn't be set up after the login"
+        );
+        assert_eq!(
+            headline(&["authentication of 'vpn.example.com' with pre-shared key failed"]),
             "error: the gateway refused the login"
         );
         assert_eq!(
@@ -2119,8 +2143,20 @@ mod tests {
         .unwrap();
         assert_eq!(
             (e.gateway, e.vip),
-            (Ipv4Addr::new(192, 0, 2, 1), Ipv4Addr::new(10, 98, 10, 1))
+            (
+                IpAddr::from(Ipv4Addr::new(192, 0, 2, 1)),
+                Ipv4Addr::new(10, 98, 10, 1)
+            )
         );
+        // through NAT64 the gateway has an IPv6 address, the tunnel is the same
+        let e = list_sas_with(
+            "64:ff9b::c000:201",
+            vec!["10.98.10.1"],
+            vec!["10.10.0.0/16"],
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(e.gateway, "64:ff9b::c000:201".parse::<IpAddr>().unwrap());
         assert_eq!(e.remote_ts, ["10.10.0.0/16".parse::<Ipv4Net>().unwrap()]);
     }
 
@@ -2157,10 +2193,10 @@ mod tests {
     }
 
     #[test]
-    fn ipv6_gateway_is_a_clear_error() {
+    fn a_gateway_address_that_is_none_is_a_clear_error() {
         assert_eq!(
-            list_sas_with("2001:db8::1", vec!["10.98.10.1"], vec![], &|_| {}).unwrap_err(),
-            "gateway address \"2001:db8::1\" isn't IPv4"
+            list_sas_with("%any", vec!["10.98.10.1"], vec![], &|_| {}).unwrap_err(),
+            "gateway address \"%any\" isn't an IP address"
         );
     }
 

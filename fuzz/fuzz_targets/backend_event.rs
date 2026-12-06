@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A stdout line from the backend as the GUI reads it (`@@{json}` status events), plus the rustc-style error text the
 //! GUI parses back into a banner (`Diag::parse`).
 #![no_main]

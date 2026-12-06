@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What the window shows: top bar, connection list, the status card with Connect, the editor or the connection
 //! details, the settings page and the log. The state and what the buttons do live in main.rs.
 
@@ -377,7 +378,7 @@ impl App {
         #[cfg(target_os = "macos")]
         if self.confirm_uninstall {
             let body = "The VPN helper is taken out of the system and the saved passwords and keys are deleted \
-                        from your keychain. Your connections stay as files. Afterwards, move the app to the Trash.";
+                        from your keychain, and the app is moved to the Trash. Your connections stay as files.";
             if let Some(yes) = confirm(
                 ctx,
                 "uninstall",
@@ -574,6 +575,11 @@ impl App {
                             self.settings_page(ui);
                             return;
                         }
+                        if self.first_start() {
+                            self.error_banners(ui);
+                            self.welcome(ui);
+                            return;
+                        }
                         self.status_card(ui, &ctx, problems);
                         self.error_banners(ui);
                         self.sign_in_help(ui);
@@ -584,6 +590,64 @@ impl App {
                         }
                     });
             });
+    }
+
+    /// The first start: the choice between a new connection and a file somebody shared, instead of an empty form.
+    fn welcome(&mut self, ui: &mut Ui) {
+        const CARD: egui::Vec2 = vec2(250.0, 168.0);
+        const GAP: f32 = 16.0;
+        let side_by_side = ui.available_width() >= 2.0 * CARD.x + GAP;
+        let cards = if side_by_side {
+            CARD.y
+        } else {
+            2.0 * CARD.y + GAP
+        };
+        // a little above the middle; from the top when the window is too small for that
+        ui.add_space(((ui.available_height() - cards - 150.0) * 0.4).max(8.0));
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            theme::logo(ui, 56.0);
+            ui.add_space(6.0);
+            ui.label(theme::title(ui, "Welcome to FG IPsec Client", 22.0));
+            ui.label(theme::caption(ui, "Set up your first VPN connection."));
+        });
+        ui.add_space(10.0);
+        let choices = |app: &mut Self, ui: &mut Ui| {
+            if theme::choice_card(
+                ui,
+                CARD,
+                icon::PLUS,
+                "New Connection",
+                "Enter the gateway's address and how you sign in.",
+            )
+            .clicked()
+            {
+                app.new_connection = Some(NewConnection::open(app.launcher.as_ref()));
+            }
+            if theme::choice_card(
+                ui,
+                CARD,
+                icon::LOG_IN,
+                "Import Connection…",
+                "Use a connection file somebody shared with you, for example your administrator.",
+            )
+            .clicked()
+            {
+                app.file_dialog.open(Pick::Import, ui.ctx());
+            }
+        };
+        if side_by_side {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                ui.add_space((ui.available_width() - 2.0 * CARD.x - GAP) / 2.0);
+                choices(self, ui);
+            });
+        } else {
+            ui.vertical_centered(|ui| {
+                ui.spacing_mut().item_spacing.y = GAP;
+                choices(self, ui);
+            });
+        }
     }
 
     /// The connect error, with a button to the field when it's a missing value, then save and share errors.
@@ -1149,12 +1213,15 @@ impl App {
                 ui,
                 "Uninstall",
                 Some(
-                    "Moving the app to the Trash leaves its helper registered and your passwords in the \
-                     keychain. This removes both first.",
+                    "Moving the app to the Trash yourself leaves its helper registered and your passwords in \
+                     the keychain. This removes both, then the app. Also in the app's menu in the menu bar.",
                 ),
             );
             if let Some(done) = &self.uninstalled {
                 ui.label(done);
+                if theme::button(ui, true, icon::X, "Quit").clicked() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             } else if theme::button(ui, !self.busy(), icon::TRASH, "Remove from this Mac…")
                 .clicked()
             {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The VPN's DNS servers, given to the system's resolver through SystemConfiguration: a DNS entry in the dynamic
 //! store, as VPN software adds one. It is a *temporary* value: configd removes it when our session with the store
 //! closes, so also when the helper dies (spike M2).
@@ -12,9 +13,18 @@ use core_foundation::number::CFNumber;
 use core_foundation::string::{CFString, CFStringRef};
 use fgipsec_core::net::DnsName;
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 
 const KEY: &str = "State:/Network/Service/fgipsec/DNS";
+/// The tunnel as the system's main IPv4 service, for a network that has none of its own (IPv6 only, the gateway
+/// reached through NAT64). Without a main IPv4 service macOS marks every resolver "AAAA only" and gives programs
+/// no IPv4 address for any name: the VPN's names resolve in `dscacheutil` and nowhere else. Only an entry with a
+/// router counts, and macOS has one main service for IPv4 and IPv6 together: with this entry the network's own
+/// IPv6 loses its default route and its DNS servers. Right when all traffic goes through the VPN, wrong for a
+/// split tunnel, which therefore gets none (tried on such a network, 2026-12-06: address only, rank "Never" and
+/// rank "Last" all leave the resolvers "AAAA only").
+const KEY4: &str = "State:/Network/Service/fgipsec/IPv4";
+const GLOBAL4: &str = "State:/Network/Global/IPv4";
 
 #[link(name = "SystemConfiguration", kind = "framework")]
 unsafe extern "C" {
@@ -30,6 +40,7 @@ unsafe extern "C" {
         value: *const c_void,
     ) -> u8;
     fn SCDynamicStoreRemoveValue(store: *const c_void, key: CFStringRef) -> u8;
+    fn SCDynamicStoreCopyValue(store: *const c_void, key: CFStringRef) -> *const c_void;
     fn SCError() -> c_int;
     fn SCErrorString(status: c_int) -> *const c_char;
     fn CFRelease(cf: *const c_void);
@@ -40,6 +51,33 @@ fn last_error() -> String {
     unsafe { CStr::from_ptr(SCErrorString(SCError())) }
         .to_string_lossy()
         .into_owned()
+}
+
+/// Whether the system has a main IPv4 service: a network with IPv4 and a router. Without one, programs get no
+/// IPv4 address for a name (see `KEY4`). True when configd can't be asked.
+pub fn network_has_ipv4() -> bool {
+    let name = CFString::new("fgipsec");
+    let key = CFString::new(GLOBAL4);
+    // SAFETY: valid CFStrings; no callout and no context, which the API allows; both results are checked and
+    // released once
+    unsafe {
+        let store = SCDynamicStoreCreate(
+            std::ptr::null(),
+            name.as_concrete_TypeRef(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+        );
+        if store.is_null() {
+            return true;
+        }
+        let value = SCDynamicStoreCopyValue(store, key.as_concrete_TypeRef());
+        CFRelease(store);
+        if value.is_null() {
+            return false;
+        }
+        CFRelease(value);
+        true
+    }
 }
 
 /// What goes into the store, as plain values: checked in tests without a store.
@@ -80,12 +118,14 @@ pub struct Resolver {
 }
 
 impl Resolver {
-    /// Tell the system to ask `servers`: for every name with `full`, else for names in `domains`. Ok(None) when
-    /// there is nothing to set.
+    /// Tell the system to ask `servers`: for every name with `full`, else for names in `domains`. With `main`
+    /// (the tunnel device and its address) the tunnel also becomes the system's main IPv4 service, see `KEY4`.
+    /// Ok(None) when there is nothing to set.
     pub fn set(
         servers: &[IpAddr],
         full: bool,
         domains: &[DnsName],
+        main: Option<(&str, Ipv4Addr)>,
     ) -> Result<Option<Resolver>, String> {
         let Some(e) = entry(servers, full, domains) else {
             return Ok(None);
@@ -134,15 +174,50 @@ impl Resolver {
         if ok == 0 {
             return Err(format!("the DNS entry wasn't accepted: {}", last_error()));
         }
+        let Some((device, vip)) = main else {
+            return Ok(Some(r));
+        };
+        let v4 = CFDictionary::from_CFType_pairs(&[
+            (CFString::new("Addresses"), strings(&[vip.to_string()])),
+            (
+                CFString::new("SubnetMasks"),
+                strings(&["255.255.255.255".to_owned()]),
+            ),
+            (
+                CFString::new("InterfaceName"),
+                CFString::new(device).as_CFType(),
+            ),
+            (
+                CFString::new("Router"),
+                CFString::new(&vip.to_string()).as_CFType(),
+            ),
+        ]);
+        let key4 = CFString::new(KEY4);
+        // SAFETY: as above
+        let ok = unsafe {
+            SCDynamicStoreRemoveValue(r.store, key4.as_concrete_TypeRef());
+            SCDynamicStoreAddTemporaryValue(
+                r.store,
+                key4.as_concrete_TypeRef(),
+                v4.as_concrete_TypeRef().cast(),
+            )
+        };
+        if ok == 0 {
+            return Err(format!(
+                "the tunnel wasn't accepted as the main IPv4 service: {}",
+                last_error()
+            ));
+        }
         Ok(Some(r))
     }
 }
 
 impl Drop for Resolver {
     fn drop(&mut self) {
-        let key = CFString::new(KEY);
+        let (key, key4) = (CFString::new(KEY), CFString::new(KEY4));
         // SAFETY: store is the live SCDynamicStore we created and own; released exactly once, here
         unsafe {
+            SCDynamicStoreRemoveValue(self.store, key4.as_concrete_TypeRef());
             SCDynamicStoreRemoveValue(self.store, key.as_concrete_TypeRef());
             CFRelease(self.store);
         }

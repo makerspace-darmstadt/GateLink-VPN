@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! fgipsec - FortiGate IPsec (IKEv2) + SAML SSO client, egui front-end.
 //! The connection logic is in the workspace's other crates: settings, SAML and the session in `fgipsec-core`, the
 //! strongSwan engine in `fgipsec-strongswan`, the system's plumbing in `fgipsec-platform-*`.
@@ -524,9 +525,20 @@ impl App {
         failed.dedup();
         if failed.is_empty() {
             self.settings_error = None;
+            // the last step, where this is the app bundle: without it the helper could be registered again
+            let app = if !fgipsec_platform_macos::service::bundled() {
+                "Quit the app now and move it to the Trash.".to_owned()
+            } else {
+                match fgipsec_platform_macos::service::trash_app() {
+                    Ok(()) => "The app is in the Trash now; quit it.".to_owned(),
+                    Err(e) => format!(
+                        "The app couldn't be moved to the Trash ({e}): quit it and move it there yourself."
+                    ),
+                }
+            };
             self.uninstalled = Some(format!(
-                "The VPN helper and the saved passwords are removed. Quit the app now and move it to the Trash. \
-                 Your connections stay in {}; delete that folder too if you don't want them back.",
+                "The VPN helper and the saved passwords are removed. {app} Your connections stay in {}; delete \
+                 that folder too if you don't want them back.",
                 Paths::from_env().config_dir.display()
             ));
         } else {
@@ -628,8 +640,18 @@ impl App {
         }
     }
 
-    /// Add `p` under a name no other connection has, and select it.
+    /// Nothing is set up yet: the only connection is the empty one a start without a saved one begins with. The
+    /// window then offers to add or import one (`welcome`) in place of the list and an empty form.
+    fn first_start(&self) -> bool {
+        !self.busy() && matches!(self.cfg.profiles.as_slice(), [p] if p.is_blank())
+    }
+
+    /// Add `p` under a name no other connection has, and select it. The first one takes the empty one's place.
     fn add_profile(&mut self, mut p: Profile) {
+        if self.first_start() {
+            self.drafts = form::Drafts::default();
+            self.cfg.profiles.clear();
+        }
         p.name = self.cfg.unique_name(&p.name);
         self.cfg.profiles.push(p);
         self.cfg.selected = self.cfg.profiles.len() - 1;
@@ -711,6 +733,13 @@ impl App {
                 State::Disconnecting => {}
                 _ => self.disconnect(),
             },
+            // the question, and the settings page behind it: what was removed, or why not, is shown there
+            #[cfg(target_os = "macos")]
+            tray::Command::Uninstall => {
+                show(ctx);
+                self.show_settings = true;
+                self.confirm_uninstall = true;
+            }
             // through the "unsaved changes" question, like the window's close button
             tray::Command::Quit => {
                 show(ctx);
@@ -886,7 +915,9 @@ impl eframe::App for App {
 
         theme::install(&ctx);
         self.top_bar(root, &problems, &save_key);
-        self.connection_list(root, &problems);
+        if !self.first_start() {
+            self.connection_list(root, &problems);
+        }
         self.log_drawer(root);
         self.main_view(root, &problems);
         self.dialogs(&ctx);

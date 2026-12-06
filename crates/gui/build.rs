@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Windows only: give the program its icon, its version details and its manifest (packaging/windows), compiled
 //! with the toolchain's resource compiler and linked in. Other systems: nothing.
 
@@ -45,7 +46,7 @@ BEGIN
       VALUE "FileVersion", "{version}"
       VALUE "ProductVersion", "{version}"
       VALUE "OriginalFilename", "fgipsec.exe"
-      VALUE "LegalCopyright", "The FG IPsec Client authors. MIT OR Apache-2.0"
+      VALUE "LegalCopyright", "Daniel Herrmann and the Archway VPN authors. GPL-3.0-or-later"
     END
   END
   BLOCK "VarFileInfo"

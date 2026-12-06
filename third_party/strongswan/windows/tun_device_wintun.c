@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
 * TUN device for strongSwan on Windows, on top of Wintun (wintun.dll next to the executable).
  * One adapter with a fixed GUID, so that kernel-iph finds it by its adapter name. IPv4 only. Not the product code.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! One VPN session with the engine running: connect, set up the tunnel, wait, tear down. Also the helper's output:
 //! status events and log lines on stdout.
 
@@ -246,7 +247,7 @@ mod tests {
             }
             self.connect.clone().map(|()| Established {
                 v6: Default::default(),
-                gateway: Ipv4Addr::new(198, 51, 100, 7),
+                gateway: Ipv4Addr::new(198, 51, 100, 7).into(),
                 vip: Ipv4Addr::new(10, 98, 0, 2),
                 remote_ts: vec!["10.0.0.0/8".parse().unwrap()],
                 split_include: vec![],

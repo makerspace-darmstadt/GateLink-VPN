@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Print one checksum over everything the macOS engine is built from: our strongSwan patches and plugins and the
 # two build scripts. build-engine.sh stores it with what it built; bundle.sh compares, so an app is never
 # bundled with an engine older than its sources. Run from the repository root.

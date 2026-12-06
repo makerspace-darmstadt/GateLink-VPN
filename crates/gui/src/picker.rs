@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The system's "open file" dialog. One at a time; the answer comes back on a channel that the app looks at on
 //! every frame, so the window keeps drawing while the dialog is open (where the system allows that).
 

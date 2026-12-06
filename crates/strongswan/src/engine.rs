@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `Engine` on a private charon: the process, its VICI connection and the one connection it runs.
 
 use crate::charon::{self, ConnParams};

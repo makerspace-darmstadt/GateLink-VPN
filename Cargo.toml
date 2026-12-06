@@ -7,7 +7,7 @@ version = "0.3.0"
 edition = "2024"
 # egui needs 1.95
 rust-version = "1.95"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 fgipsec-core = { path = "crates/core" }

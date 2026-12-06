@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Lab check of the helper daemon without the GUI: send one request through the daemon's socket, as the app
 //! does, print what comes back, disconnect after HOLD seconds. macOS, as the logged-in user (not root).
 //!

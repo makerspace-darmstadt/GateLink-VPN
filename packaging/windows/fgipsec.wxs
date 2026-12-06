@@ -47,9 +47,11 @@
             </Component>
           </Directory>
           <Directory Id="LicensesDir" Name="licenses">
-            <Component Id="Licenses" Guid="16D4F938-3E68-4D27-9E0B-54CD9E424AE2" Win64="yes">
-              <File Id="LICENSE_MIT" Source="stage/licenses/LICENSE-MIT.txt" KeyPath="yes"/>
-              <File Id="LICENSE_APACHE" Source="stage/licenses/LICENSE-APACHE.txt"/>
+            <Component Id="Licenses" Guid="4B74CE2C-6CEA-4D82-8CCB-F2ECDA104EA1" Win64="yes">
+              <File Id="LICENSE" Source="stage/licenses/LICENSE.txt" KeyPath="yes"/>
+              <File Id="NOTICE" Source="stage/licenses/NOTICE.md"/>
+              <File Id="THIRD_PARTY_NOTICES" Source="stage/licenses/THIRD-PARTY-NOTICES.txt"/>
+              <File Id="Archway_MIT" Source="stage/licenses/Archway-MIT.txt"/>
               <File Id="strongswan_COPYING" Source="stage/licenses/strongswan-COPYING.txt"/>
               <File Id="strongswan_LICENSE" Source="stage/licenses/strongswan-LICENSE.txt"/>
               <File Id="strongswan_changes" Source="stage/licenses/strongswan-changes.md"/>

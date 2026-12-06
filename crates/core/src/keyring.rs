@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! PSK and password storage in the desktop keyring (freedesktop Secret Service).
 //! The settings files never hold secrets; without a Secret Service they only live in memory.
 

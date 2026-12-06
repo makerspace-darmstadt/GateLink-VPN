@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper's entry: signals (Linux and macOS), the request on stdin, then stdin as the control channel.
 
 use crate::session::{STOP, VERBOSE, blog, status};

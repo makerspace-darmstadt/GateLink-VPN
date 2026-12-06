@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Errors as the app shows them: rustc-style text in the log (`error: headline` / `note:` / `help:`), and a banner
 //! with the same parts. One value, so the two can't drift.
 

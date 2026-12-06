@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Give up root after the tunnel is set up: become the user who ran pkexec, keeping only CAP_NET_ADMIN (enough to
 //! tear the tunnel down again) and CAP_KILL (to stop the root charon at the end), and forbid gaining privileges back
 //! through exec. Capabilities and NO_NEW_PRIVS are per thread: the drop applies to the calling (main) thread, which

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A shared profile file: the `type` key and the TOML parse into the checked types, and from a profile that loads,
 //! everything the app does with it before connecting: Save's sparse TOML must load back to the same profile (and never
 //! gets a `type`), and its backend request must survive its JSON trip to the helper. A file of another type never

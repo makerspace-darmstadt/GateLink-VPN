@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The macOS secret store: generic password items in the user's login keychain. One item per profile and kind,
 //! found by service and account; the label is what Keychain Access shows.
 //!

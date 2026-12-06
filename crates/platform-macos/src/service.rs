@@ -1,9 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Registering the helper daemon with the system from inside the app bundle (ServiceManagement, macOS 13 and
 //! later): the bundle carries the LaunchDaemon's property list in Contents/Library/LaunchDaemons, and the user
 //! allows it once in System Settings → General → Login Items & Extensions. No installer and no password prompt
 //! of our own.
 
-use objc2_foundation::NSString;
+use objc2_foundation::{NSFileManager, NSString, NSURL};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 /// The property list's file name in the bundle.
@@ -73,8 +74,58 @@ pub fn remove() -> Result<(), String> {
         .map_err(|e| e.localizedDescription().to_string())
 }
 
+/// The app bundle `exe` is the program of (`<bundle>/Contents/MacOS/<program>`).
+fn bundle_of(exe: &std::path::Path) -> Option<&std::path::Path> {
+    exe.parent()?.parent()?.parent()
+}
+
+/// Move the app bundle this program runs from to the user's Trash (the last step of an uninstall).
+pub fn trash_app() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let bundle = bundle_of(&exe)
+        .and_then(|b| b.to_str())
+        .ok_or("the app's place isn't known")?;
+    let url = NSURL::fileURLWithPath(&NSString::from_str(bundle));
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|e| e.localizedDescription().to_string())
+}
+
+/// Whether the program file `exe` is in a Trash folder: the user's (`~/.Trash`) or another volume's
+/// (`/Volumes/<name>/.Trashes/<uid>`).
+pub fn in_trash(exe: &std::path::Path) -> bool {
+    exe.components()
+        .any(|c| matches!(c.as_os_str().to_str(), Some(".Trash" | ".Trashes")))
+}
+
 /// Open System Settings where the user allows the helper.
 pub fn open_settings() {
     // SAFETY: a class method without arguments
     unsafe { SMAppService::openSystemSettingsLoginItems() };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn an_app_in_a_trash_folder_is_recognised() {
+        for p in [
+            "/Users/a/.Trash/FG IPsec Client.app/Contents/MacOS/fgipsec",
+            "/Volumes/Data/.Trashes/501/FG IPsec Client.app/Contents/MacOS/fgipsec",
+        ] {
+            assert!(in_trash(Path::new(p)), "{p}");
+        }
+        for p in [
+            "/Applications/FG IPsec Client.app/Contents/MacOS/fgipsec",
+            "/Users/a/Trash/FG IPsec Client.app/Contents/MacOS/fgipsec",
+        ] {
+            assert!(!in_trash(Path::new(p)), "{p}");
+        }
+        assert_eq!(
+            bundle_of(Path::new("/Applications/X.app/Contents/MacOS/fgipsec")),
+            Some(Path::new("/Applications/X.app"))
+        );
+    }
 }

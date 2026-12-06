@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper as a Windows service: `fgipsec --service`, started by the service manager as the system. It
 //! listens on a named pipe; for every connection it checks who is calling, then runs one session as a child
 //! process (`fgipsec --backend`) and carries the pipe's data to and from that process, so the session code is

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The named pipe between the app and the service. The service creates it for the system, administrators and
 //! users logged in at this PC; the app checks that the pipe belongs to the system before it sends anything
 //! (any user can create a pipe of a free name and wait for the app to hand over a password).

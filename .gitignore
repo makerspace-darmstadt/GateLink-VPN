@@ -9,3 +9,9 @@
 spikes/s1b-saml/certs/
 /.lab/
 .DS_Store
+# local leftovers of spikes whose code was removed (build results, wintun.dll for the Windows build)
+/spikes/m1-macos/
+/spikes/m2-macos-dns/
+/spikes/m3-macos-strongswan/
+/spikes/t1-tcp/
+/spikes/w1-windows/

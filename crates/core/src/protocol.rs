@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The GUI ↔ privileged backend contract. The GUI sends one `BackendRequest` as a JSON line on the backend's stdin;
 //! the backend reports progress as `@@{json}` `BackendEvent` lines on stdout. Every field is a checked type and the
 //! lists that must not be empty are `Vec1`s, so a malformed or hand-crafted request is rejected while it's parsed,

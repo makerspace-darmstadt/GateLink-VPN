@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Tunnel plumbing: our xfrm interface (bound to charon's SAs by `IF_ID`) or, with TCP transport, the TUN device
 //! charon does its own ESP on; and once charon has the SA up the virtual
 //! IP, routes, the IPv6 block and, in full tunnel, DNS routing. Every step records how to undo it.
@@ -96,6 +97,22 @@ impl Tunnel {
     }
 }
 
+/// The gateway's address for the route that keeps it outside the tunnel. One reached over IPv6 (NAT64) isn't
+/// handled on this system yet: all traffic through the VPN would block or swallow the way to it.
+fn gateway4(est: &Established) -> Result<std::net::Ipv4Addr, String> {
+    match est.gateway {
+        std::net::IpAddr::V4(g) => Ok(g),
+        std::net::IpAddr::V6(g) => Err(fgipsec_core::diag(
+            "error",
+            "this network reaches the gateway over IPv6 only",
+            &format!(
+                "its address here is {g}; sending all traffic through the VPN isn't supported that way yet"
+            ),
+            "use a network with IPv4, or a connection that routes only the VPN's networks",
+        )),
+    }
+}
+
 impl TunnelDevice for Tunnel {
     /// Bring the interface up with what the gateway assigned. On error the caller runs `down`.
     fn configure(
@@ -113,8 +130,9 @@ impl TunnelDevice for Tunnel {
         self.full = routes.iter().any(|r| r.prefix() == 0);
         if self.full {
             // keep the gateway reachable outside the tunnel, then cover 0/0 with two /1 routes
-            let (via, oif) = netlink::route_to(est.gateway)?;
-            let host = Ipv4Net::new(est.gateway, 32)?;
+            let gateway = gateway4(est)?;
+            let (via, oif) = netlink::route_to(gateway)?;
+            let host = Ipv4Net::new(gateway, 32)?;
             if netlink::add_route_via(host, via, oif)? {
                 self.undo.push(Undo::Route(host));
             } else {
@@ -213,7 +231,7 @@ mod tests {
     fn est(remote_ts: &[&str]) -> Established {
         Established {
             v6: Default::default(),
-            gateway: Ipv4Addr::new(198, 51, 100, 7),
+            gateway: Ipv4Addr::new(198, 51, 100, 7).into(),
             vip: Ipv4Addr::new(10, 98, 0, 2),
             remote_ts: remote_ts.iter().map(|t| t.parse().unwrap()).collect(),
             split_include: vec![],

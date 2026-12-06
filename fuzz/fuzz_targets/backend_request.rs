@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The JSON line the root backend reads first: an arbitrary request must either be rejected or be a request that
 //! serializes and parses back to itself, and whose values reach charon's config and VICI message without panicking.
 #![no_main]

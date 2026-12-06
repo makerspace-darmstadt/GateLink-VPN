@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * socket-tcpencap: strongSwan socket plugin of the FortiGate IPsec client.
  *
@@ -46,6 +47,7 @@ typedef struct {
 	mutex_t *mutex;
 	int fd;
 	host_t *me;		/* source address charon used last, given back on received packets */
+	host_t *local;	/* the address the stream is bound to, for when charon knows none */
 	host_t *other;
 	int connect_timeout;	/* seconds */
 	u_long sent_ike, sent_esp, rcvd_ike, rcvd_esp;
@@ -158,6 +160,30 @@ static bool connect_timed(int fd, host_t *dst, int timeout)
 #endif
 }
 
+/* The address the stream is bound to, under the port charon knows as its own; NULL if it can't be read. */
+static host_t *stream_address(int fd)
+{
+	struct sockaddr_storage addr;
+	socklen_t len = sizeof(addr);
+	host_t *host;
+
+	if (getsockname(fd, (struct sockaddr*)&addr, &len) != 0)
+	{
+		return NULL;
+	}
+	host = host_create_from_sockaddr((struct sockaddr*)&addr);
+	if (host)
+	{
+		if (host->is_anyaddr(host))
+		{
+			host->destroy(host);
+			return NULL;
+		}
+		host->set_port(host, PSEUDO_PORT);
+	}
+	return host;
+}
+
 /* called with the mutex held */
 static bool open_stream(private_socket_t *this, host_t *dst)
 {
@@ -199,6 +225,8 @@ static bool open_stream(private_socket_t *this, host_t *dst)
 	DBG1(DBG_NET, "tcpencap: connected to %#H, stream prefix sent", dst);
 	DESTROY_IF(this->other);
 	this->other = dst->clone(dst);
+	DESTROY_IF(this->local);
+	this->local = stream_address(fd);
 	this->fd = fd;
 	return TRUE;
 }
@@ -235,6 +263,12 @@ METHOD(socket_t, sender, status_t,
 	}
 	if (this->fd != -1 || open_stream(this, dst))
 	{
+		if (this->local && this->me->is_anyaddr(this->me))
+		{	/* charon found no source address for this gateway (seen with NAT64): without one it can't install
+			 * the virtual IP, and the CHILD_SA fails. The answers tell it the address the stream has. */
+			this->me->destroy(this->me);
+			this->me = this->local->clone(this->local);
+		}
 		fd = this->fd;
 		ok = write_all(fd, hdr, 2) && write_all(fd, data.ptr, data.len);
 		if (ok)
@@ -326,6 +360,7 @@ METHOD(socket_t, sock_destroy, void,
 		close(this->fd);
 	}
 	DESTROY_IF(this->me);
+	DESTROY_IF(this->local);
 	DESTROY_IF(this->other);
 	this->mutex->destroy(this->mutex);
 	free(this);

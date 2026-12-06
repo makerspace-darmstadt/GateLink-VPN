@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Lab check for the Windows service without the GUI: what the app does when it connects. It sends a request
 //! over the service's pipe, prints the events and log lines that come back, pings through the tunnel once it is
 //! up and asks the service to disconnect. Run as an ordinary user, from the folder the service's program is in

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Traffic counters of a network interface, for the app's "Bytes Received / Sent". Any user may read them.
 
 /// Bytes received and sent on `ifname` since it exists, or None if there is no such interface.

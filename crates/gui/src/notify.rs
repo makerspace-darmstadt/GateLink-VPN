@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Notifications of the system: "connected", "disconnected", "connection lost". Sent from the session's own
 //! thread, so they come even when the window isn't being drawn (minimized, on another desktop), and only while
 //! the window isn't in front: there the same is on screen already.

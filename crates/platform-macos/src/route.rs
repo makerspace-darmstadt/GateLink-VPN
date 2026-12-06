@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Addresses and routes with the system's own `ifconfig` and `route`: fixed program paths, an empty environment,
 //! and arguments made from typed values only (interface names, addresses, networks), never from free text.
 //!
@@ -19,6 +20,8 @@ const ROUTE: &str = "/sbin/route";
 pub enum Kept {
     /// the gateway's address, outside the tunnel
     Gateway(Ipv4Addr),
+    /// the same where the gateway is reached over IPv6 (NAT64)
+    Gateway6(Ipv6Addr),
     /// half of the IPv6 address space, rejected
     Block6(Ipv6Net),
 }
@@ -27,6 +30,7 @@ impl Kept {
     fn line(&self) -> String {
         match self {
             Kept::Gateway(a) => format!("gateway {a}"),
+            Kept::Gateway6(a) => format!("gateway6 {a}"),
             Kept::Block6(n) => format!("block6 {n}"),
         }
     }
@@ -34,6 +38,7 @@ impl Kept {
     fn parse(line: &str) -> Option<Kept> {
         match line.split_once(' ')? {
             ("gateway", a) => a.parse().ok().map(Kept::Gateway),
+            ("gateway6", a) => a.parse().ok().map(Kept::Gateway6),
             ("block6", n) => n.parse().ok().map(Kept::Block6),
             _ => None,
         }
@@ -42,6 +47,7 @@ impl Kept {
     fn delete_args(&self) -> Vec<String> {
         match self {
             Kept::Gateway(a) => args(&["-n", "delete", "-inet", "-host", &a.to_string()]),
+            Kept::Gateway6(a) => args(&["-n", "delete", "-inet6", "-host", &a.to_string()]),
             Kept::Block6(n) => args(&["-n", "delete", "-inet6", "-net", &n.to_string(), "::1"]),
         }
     }
@@ -184,6 +190,61 @@ pub fn route_to(addr: Ipv4Addr) -> Result<Via, String> {
     parse_get(&out).ok_or_else(|| format!("no route to {addr}"))
 }
 
+/// The same for an IPv6 address. A link-local next hop comes with its interface ("fe80::1%en0").
+#[derive(Debug, PartialEq)]
+pub struct Via6 {
+    pub gateway: Option<Ipv6Addr>,
+    pub interface: IfName,
+}
+
+fn parse_get6(out: &str) -> Option<Via6> {
+    let field = |name: &str| {
+        out.lines()
+            .filter_map(|l| l.trim().split_once(": "))
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| v.trim())
+    };
+    Some(Via6 {
+        gateway: field("gateway")
+            .map(|g| g.split_once('%').map_or(g, |(a, _)| a))
+            .and_then(|g| g.parse().ok()),
+        interface: field("interface")?.parse().ok()?,
+    })
+}
+
+pub fn route_to6(addr: Ipv6Addr) -> Result<Via6, String> {
+    let a = args(&["-n", "get", "-inet6", &addr.to_string()]);
+    let out = run(ROUTE, &a)?;
+    parse_get6(&out).ok_or_else(|| format!("no route to {addr}"))
+}
+
+/// The next hop as `route` takes it: a link-local address needs its interface.
+fn hop6(via: &Via6, hop: Ipv6Addr) -> String {
+    if hop.segments()[0] & 0xffc0 == 0xfe80 {
+        format!("{hop}%{}", via.interface)
+    } else {
+        hop.to_string()
+    }
+}
+
+/// Keep `gateway` reachable through `hop` while IPv6 goes through the tunnel or is blocked.
+pub fn add_gateway_route6(gateway: Ipv6Addr, via: &Via6, hop: Ipv6Addr) -> Result<Kept, String> {
+    let k = Kept::Gateway6(gateway);
+    remember(&k)?;
+    run(
+        ROUTE,
+        &args(&[
+            "-n",
+            "add",
+            "-inet6",
+            "-host",
+            &gateway.to_string(),
+            &hop6(via, hop),
+        ]),
+    )?;
+    Ok(k)
+}
+
 fn undo_path() -> PathBuf {
     Path::new(RUN_DIR).join("routes")
 }
@@ -314,6 +375,11 @@ mod tests {
         );
         let onlink = "   route to: 192.168.178.195\ndestination: 192.168.178.195\n  interface: en0\n      flags: <UP,HOST,DONE,LLINFO,WASCLONED,IFSCOPE,IFREF>\n";
         assert_eq!(parse_get(onlink).unwrap().gateway, None);
+        let nat64 = "   route to: 64:ff9b::c000:201\ndestination: default\n    gateway: fe80::1%en0\n  interface: en0\n";
+        let via = parse_get6(nat64).unwrap();
+        assert_eq!(via.gateway, Some("fe80::1".parse().unwrap()));
+        assert_eq!(hop6(&via, via.gateway.unwrap()), "fe80::1%en0");
+        assert_eq!(hop6(&via, "2001:db8::1".parse().unwrap()), "2001:db8::1");
         let linkgw = "destination: 192.168.178.0\n    gateway: link#12\n  interface: en0\n";
         assert_eq!(parse_get(linkgw).unwrap().gateway, None);
         assert_eq!(

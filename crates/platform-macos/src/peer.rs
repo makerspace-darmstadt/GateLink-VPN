@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Who is on the other end of the helper's socket. The daemon runs as root and takes requests from a socket any
 //! local process can open, so before it does anything it checks the peer: it must run as the user logged in at
 //! the console, and in a release build it must be this app, signed by the same team (checked by the system from

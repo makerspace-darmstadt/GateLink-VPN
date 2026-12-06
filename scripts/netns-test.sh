@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Kernel tests (the #[ignore]d netlink:: and tunnel:: tests in fgipsec-platform-linux): each one runs in its own
 # throwaway network namespace as an unprivileged user (`unshare -rn` gives CAP_NET_ADMIN inside the namespace only).
 # Needs unprivileged user namespaces and the kernel's xfrm interface support.

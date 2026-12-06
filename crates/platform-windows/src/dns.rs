@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! DNS on Windows: a rule in the Name Resolution Policy Table (NRPT) sends the names under the profile's
 //! domains, or every name when all traffic goes through the VPN, to the VPN's DNS servers. The rule is a
 //! registry key the DNS client reads; it is removed when the session ends and, after a crash, at the next start.

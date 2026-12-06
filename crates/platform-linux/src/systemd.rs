@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Cleanup that doesn't depend on the backend: if it dies without tearing down (a crash, a SIGKILL, the OOM killer),
 //! systemd removes the routes, the xfrm interface and the IPv6 block, so the machine's own network works again.
 //! The backend puts itself in the transient scope `fgipsec.scope` (charon, started later, joins it) and starts

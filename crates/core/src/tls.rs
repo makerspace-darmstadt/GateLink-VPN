@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Minimal HTTPS client (rustls + system CA store) with browser-like AIA chasing.
 //!
 //! Some FortiGates send only their leaf certificate. Browsers then download the missing issuer from the

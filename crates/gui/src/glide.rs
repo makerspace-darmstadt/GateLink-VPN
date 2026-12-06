@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Mouse-wheel scrolling that eases out instead of stopping dead: each notch adds distance, released over about
 //! 0.3 s. Touchpads (point deltas) pass through as they are.
 

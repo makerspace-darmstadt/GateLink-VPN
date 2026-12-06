@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Install the helper daemon from this source tree, for development. Not how the app will be installed: the
 # release registers a signed helper from inside the app bundle.
 #

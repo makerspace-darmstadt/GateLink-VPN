@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The tunnel on Windows: the Wintun adapter strongSwan does its own ESP on already has its address (charon
 //! sets it); here it gets the MTU, the routes and the DNS rule. The adapter and every route through it disappear
 //! with charon; what doesn't is undone here and remembered for `route::purge` and `dns::remove`.
@@ -35,6 +36,22 @@ impl Tunnel {
     }
 }
 
+/// The gateway's address for the route that keeps it outside the tunnel. One reached over IPv6 (NAT64) isn't
+/// handled on this system yet: all traffic through the VPN would block or swallow the way to it.
+fn gateway4(est: &Established) -> Result<std::net::Ipv4Addr, String> {
+    match est.gateway {
+        std::net::IpAddr::V4(g) => Ok(g),
+        std::net::IpAddr::V6(g) => Err(fgipsec_core::diag(
+            "error",
+            "this network reaches the gateway over IPv6 only",
+            &format!(
+                "its address here is {g}; sending all traffic through the VPN isn't supported that way yet"
+            ),
+            "use a network with IPv4, or a connection that routes only the VPN's networks",
+        )),
+    }
+}
+
 impl TunnelDevice for Tunnel {
     fn configure(
         &mut self,
@@ -52,7 +69,7 @@ impl TunnelDevice for Tunnel {
         self.full = routes.iter().any(|r| r.prefix() == 0);
         if self.full {
             // keep the gateway reachable outside the tunnel before everything else goes in
-            self.kept.push(route::add_gateway_route(est.gateway)?);
+            self.kept.push(route::add_gateway_route(gateway4(est)?)?);
             routes = Ipv4Net::HALVES.to_vec();
         }
         if est.v6.vip.is_some() {

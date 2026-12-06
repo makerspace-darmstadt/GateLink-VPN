@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Install the package from dist/ in a fresh distro container and check what a user would hit first: dependencies
 # resolve, every shipped binary finds its libraries, the app and the bundled charon start, the polkit action exists.
 # Run as root inside the container, from the repository root:

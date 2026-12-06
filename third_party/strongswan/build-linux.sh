@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Build the strongSwan this client ships, on Linux: the pinned release, our patches, the plugins it needs and ours.
 # Run with the unpacked strongSwan source as working directory:
 #

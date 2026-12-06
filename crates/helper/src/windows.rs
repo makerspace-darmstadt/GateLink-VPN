@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper on Windows, run by the service as the system: a private strongSwan charon does IKEv2 and ESP on a
 //! Wintun adapter it creates and gives it the virtual address; we add the MTU, the routes and the DNS rule.
 

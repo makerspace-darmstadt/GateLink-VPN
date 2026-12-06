@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The unprivileged side of a connection: check the settings, do the SAML login in-process (browser plus a local
 //! callback listener), then hand the request to the privileged helper through the system's `HelperLauncher`.
 //!

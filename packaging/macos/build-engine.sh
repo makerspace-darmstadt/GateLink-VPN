@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build what the app bundle carries besides the app: OpenSSL and strongSwan, once per processor, into the
 # staging directories packaging/macos/bundle.sh reads (target/strongswan-macos/stage-<arch>).
 # Run from the repository root:

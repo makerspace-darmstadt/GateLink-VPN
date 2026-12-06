@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! How the app starts the privileged helper on Linux: `pkexec <this binary> --backend`. The request goes to its
 //! stdin, which then stays open as the control channel; stdout carries events and log lines, stderr log lines.
 

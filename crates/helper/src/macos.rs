@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper on macOS, run as root: a private strongSwan charon does IKEv2 and ESP on a utun device it creates;
 //! we give that device its address and routes and set up DNS. It stays root: routes are removed at the end.
 

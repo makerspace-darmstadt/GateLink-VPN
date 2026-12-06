@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The privileged side of a connection. It reads one `BackendRequest` as a JSON line on stdin, then treats stdin as a
 //! control channel ("disconnect" or EOF => teardown), and reports progress as `@@{json}` lines on stdout; other lines
 //! are log output (see `fgipsec_core::protocol`).
