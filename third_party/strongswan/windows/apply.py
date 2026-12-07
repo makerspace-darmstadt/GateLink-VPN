@@ -34,13 +34,14 @@ edit("src/libcharon/plugins/kernel_libipsec/kernel_libipsec_router.c", [
     ("\tthis->tun.fd = this->tun.tun->get_fd(this->tun.tun);", "#endif\n\tthis->tun.fd = this->tun.tun->get_fd(this->tun.tun);"),
 ])
 
-# 3. kernel-iph cannot install a virtual IP: put it on the libipsec adapter
+# 3. kernel-iph cannot install a virtual IP: put it on the libipsec adapter, as a host address of its family
 p = "src/libcharon/plugins/kernel_iph/kernel_iph_net.c"
 s = open(p).read()
 i = s.index("METHOD(kernel_net_t, add_ip, status_t,")
 j = s.index("return NOT_SUPPORTED;", i)
 s = (s[:j] + "tun_device_t *tun = lib->get(lib, \"kernel-libipsec-tun\");\n\n"
-     "\tif (tun && tun->set_address(tun, virtual_ip, 32))\n\t{\n\t\treturn SUCCESS;\n\t}\n\t" + s[j:])
+     "\tif (tun && tun->set_address(tun, virtual_ip,\n"
+     "\t\t\t\tvirtual_ip->get_family(virtual_ip) == AF_INET6 ? 128 : 32))\n\t{\n\t\treturn SUCCESS;\n\t}\n\t" + s[j:])
 if "networking/tun_device.h" not in s:
     s = s.replace("#include <daemon.h>", "#include <daemon.h>\n#include <networking/tun_device.h>", 1)
 open(p, "w").write(s)

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
 * TUN device for strongSwan on Windows, on top of Wintun (wintun.dll next to the executable).
- * One adapter with a fixed GUID, so that kernel-iph finds it by its adapter name. IPv4 only. Not the product code.
+ * One adapter with a fixed GUID, so that kernel-iph finds it by its adapter name. It takes one IPv4 and one IPv6
+ * address.
  */
 #include <winsock2.h>
 #include <windows.h>
@@ -38,8 +39,10 @@ typedef struct {
 	WINTUN_SESSION_HANDLE session;
 	HANDLE event;
 	NET_LUID luid;
+	/* the IPv4 address: the one get_address() reports */
 	host_t *address;
 	uint8_t netmask;
+	host_t *address6;
 	int mtu;
 } private_tun_device_t;
 
@@ -115,26 +118,39 @@ METHOD(tun_device_t, set_address, bool,
 	chunk_t bytes = addr->get_address(addr);
 	DWORD ret;
 
-	if (bytes.len != 4)
-	{
-		DBG1(DBG_LIB, "Wintun spike device only handles IPv4 addresses");
-		return FALSE;
-	}
 	InitializeUnicastIpAddressEntry(&row);
 	row.InterfaceLuid = this->luid;
-	row.Address.Ipv4.sin_family = AF_INET;
-	memcpy(&row.Address.Ipv4.sin_addr, bytes.ptr, 4);
+	if (bytes.len == 4)
+	{
+		row.Address.Ipv4.sin_family = AF_INET;
+		memcpy(&row.Address.Ipv4.sin_addr, bytes.ptr, 4);
+	}
+	else
+	{
+		row.Address.Ipv6.sin6_family = AF_INET6;
+		memcpy(&row.Address.Ipv6.sin6_addr, bytes.ptr, 16);
+	}
 	row.OnLinkPrefixLength = netmask;
+	/* usable at once: nobody else is on this link, so no duplicate address detection */
 	row.DadState = IpDadStatePreferred;
 	ret = CreateUnicastIpAddressEntry(&row);
 	if (ret != NO_ERROR && ret != ERROR_OBJECT_ALREADY_EXISTS)
 	{
+		/* IPv6: also when the system has IPv6 turned off */
 		DBG1(DBG_LIB, "setting address %H on Wintun adapter failed: 0x%08lx", addr, ret);
 		return FALSE;
 	}
-	DESTROY_IF(this->address);
-	this->address = addr->clone(addr);
-	this->netmask = netmask;
+	if (bytes.len == 4)
+	{
+		DESTROY_IF(this->address);
+		this->address = addr->clone(addr);
+		this->netmask = netmask;
+	}
+	else
+	{
+		DESTROY_IF(this->address6);
+		this->address6 = addr->clone(addr);
+	}
 	DBG1(DBG_LIB, "address %H/%d set on Wintun adapter", addr, netmask);
 	return TRUE;
 }
@@ -210,6 +226,7 @@ METHOD(tun_device_t, destroy, void,
 		WintunCloseAdapter(this->adapter);
 	}
 	DESTROY_IF(this->address);
+	DESTROY_IF(this->address6);
 	free(this);
 }
 

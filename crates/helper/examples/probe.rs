@@ -140,8 +140,7 @@ mod probe {
             kems,
             esp_proposals: Vec1::new(proposal),
             pfs: var("PFS").is_none_or(|v| v != "0"),
-            // the Wintun device takes no IPv6 address yet
-            ipv6: !cfg!(windows) && var("IPV6").is_none_or(|v| v != "0"),
+            ipv6: var("IPV6").is_none_or(|v| v != "0"),
             local_id: None,
             auth: ClientAuth::Eap {
                 identity: EapIdentity::User(need("EAP_ID")?.parse()?),

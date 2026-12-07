@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The tunnel on Windows: the Wintun adapter strongSwan does its own ESP on already has its address (charon
-//! sets it); here it gets the MTU, the routes and the DNS rule. The adapter and every route through it disappear
-//! with charon; what doesn't is undone here and remembered for `route::purge` and `dns::remove`.
-//! IPv4 only so far: the Wintun device takes no IPv6 address yet.
+//! The tunnel on Windows: the Wintun adapter strongSwan does its own ESP on already has its addresses (charon
+//! sets them); here it gets the MTU, the routes, the IPv6 block and the DNS rule. The adapter and every route
+//! through it disappear with charon; what doesn't is undone here and remembered for `route::purge` and
+//! `dns::remove`.
 
 use crate::dns::Rule;
 use crate::route::{self, Kept, Luid};
 use fgipsec_core::engine::{Established, TunnelDevice, TunnelOpts};
 use fgipsec_core::net::{Ipv4Net, Ipv6Net};
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 
 pub struct Tunnel {
     luid: Luid,
     kept: Vec<Kept>,
     routes: Vec<Ipv4Net>,
+    routes6: Vec<Ipv6Net>,
     /// the routes that were added, to remove on `down` while charon still runs
     added: Vec<Ipv4Net>,
+    /// the same for IPv6: the routes the VPN carries and the ones that block
+    added6: Vec<Ipv6Net>,
     full: bool,
     dns: Option<Rule>,
 }
@@ -29,26 +32,62 @@ impl Tunnel {
             luid,
             kept: vec![],
             routes: vec![],
+            routes6: vec![],
             added: vec![],
+            added6: vec![],
             full: false,
             dns: None,
         })
     }
-}
 
-/// The gateway's address for the route that keeps it outside the tunnel. One reached over IPv6 (NAT64) isn't
-/// handled on this system yet: all traffic through the VPN would block or swallow the way to it.
-fn gateway4(est: &Established) -> Result<std::net::Ipv4Addr, String> {
-    match est.gateway {
-        std::net::IpAddr::V4(g) => Ok(g),
-        std::net::IpAddr::V6(g) => Err(fgipsec_core::diag(
-            "error",
-            "this network reaches the gateway over IPv6 only",
-            &format!(
-                "its address here is {g}; sending all traffic through the VPN isn't supported that way yet"
-            ),
-            "use a network with IPv4, or a connection that routes only the VPN's networks",
-        )),
+    /// The IPv6 routes, when the gateway assigned an address (charon has put it on the adapter). Returns whether
+    /// all IPv6 goes through the tunnel.
+    fn configure6(
+        &mut self,
+        est: &Established,
+        o: &TunnelOpts,
+        log: &dyn Fn(String),
+    ) -> Result<bool, String> {
+        if est.v6.vip.is_none() {
+            return Ok(false);
+        }
+        route::setup6(self.luid, o.mtu)?;
+        let mut routes = est.wanted6(o.routes.as_deref());
+        let full = routes.iter().any(|r| r.prefix() == 0);
+        if full {
+            routes = Ipv6Net::HALVES.to_vec();
+        }
+        let mut added = 0;
+        for r in &routes {
+            log(format!("route {r} via the Wintun adapter"));
+            match route::add_route6(*r, self.luid) {
+                Ok(()) => {
+                    self.added6.push(*r);
+                    added += 1;
+                }
+                Err(e) => log(format!("WARNING: route {r}: {e}")),
+            }
+        }
+        self.routes6 = routes;
+        Ok(full && added == Ipv6Net::HALVES.len())
+    }
+
+    /// All IPv4 goes through the tunnel and IPv6 doesn't: send IPv6 into the adapter too, where nothing carries
+    /// it, or it would go around the VPN.
+    fn block6(&mut self, log: &dyn Fn(String)) {
+        for half in Ipv6Net::HALVES {
+            // a half that already goes through the tunnel has its route there
+            if self.added6.contains(&half) {
+                continue;
+            }
+            match route::add_route6(half, self.luid) {
+                Ok(()) => self.added6.push(half),
+                // also when the system has IPv6 turned off: then there is nothing to block
+                Err(e) => log(format!(
+                    "WARNING: IPv6 ({half}) couldn't be blocked and may go around the VPN: {e}"
+                )),
+            }
+        }
     }
 }
 
@@ -67,16 +106,29 @@ impl TunnelDevice for Tunnel {
             .clone()
             .unwrap_or_else(|| est.gateway_routes().to_vec());
         self.full = routes.iter().any(|r| r.prefix() == 0);
-        if self.full {
+        // what would take the gateway's own address into the tunnel, or block it: all IPv4 for an IPv4 gateway;
+        // for one reached over IPv6 (NAT64) the IPv6 routes, and the IPv6 block that comes with all IPv4
+        let covered = match est.gateway {
+            IpAddr::V4(_) => self.full,
+            IpAddr::V6(_) => self.full || est.v6.vip.is_some(),
+        };
+        if covered {
             // keep the gateway reachable outside the tunnel before everything else goes in
-            self.kept.push(route::add_gateway_route(gateway4(est)?)?);
+            self.kept.push(route::add_gateway_route(est.gateway)?);
+        }
+        if self.full {
             routes = Ipv4Net::HALVES.to_vec();
         }
-        if est.v6.vip.is_some() {
-            log("WARNING: no IPv6 through the VPN on Windows yet".into());
-        }
-        if self.full && o.block_ipv6 {
-            log("WARNING: IPv6 is not blocked on Windows yet; it goes around the VPN".into());
+        // IPv6 is extra: when it can't be set up, the tunnel works for IPv4 and IPv6 is treated as not offered
+        let full6 = match self.configure6(est, o, log) {
+            Ok(full6) => full6,
+            Err(e) => {
+                log(format!("WARNING: no IPv6 through the VPN: {e}"));
+                false
+            }
+        };
+        if self.full && o.block_ipv6 && !full6 {
+            self.block6(log);
         }
         for r in &routes {
             log(format!("route {r} via the Wintun adapter"));
@@ -118,7 +170,7 @@ impl TunnelDevice for Tunnel {
     }
 
     fn routes6(&self) -> &[Ipv6Net] {
-        &[]
+        &self.routes6
     }
 
     fn full_tunnel(&self) -> bool {
@@ -132,6 +184,11 @@ impl TunnelDevice for Tunnel {
         let device = route::adapter().is_some();
         while let Some(r) = self.added.pop() {
             if device && let Err(e) = route::del_route(r, self.luid, Ipv4Addr::UNSPECIFIED) {
+                log(format!("cleanup route {r}: {e}"));
+            }
+        }
+        while let Some(r) = self.added6.pop() {
+            if device && let Err(e) = route::del_route6(r, self.luid) {
                 log(format!("cleanup route {r}: {e}"));
             }
         }

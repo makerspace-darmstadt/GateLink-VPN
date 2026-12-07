@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper on Windows, run by the service as the system: a private strongSwan charon does IKEv2 and ESP on a
-//! Wintun adapter it creates and gives it the virtual address; we add the MTU, the routes and the DNS rule.
+//! Wintun adapter it creates and gives it the virtual addresses; we add the MTU, the routes and the DNS rule.
 
 use crate::session::{self, bdbg, blog, status};
 use fgipsec_core::engine::TunnelOpts;
@@ -38,9 +38,7 @@ pub fn run_privileged(r: &BackendRequest) -> Result<(), String> {
     status(BackendEvent::IkeStart {
         gateway: r.gateway.clone(),
     });
-    let mut params = ConnParams::from_request(r)?;
-    // the Wintun device takes no IPv6 address yet
-    params.ipv6 = false;
+    let params = ConnParams::from_request(r)?;
     let mut engine = StrongswanEngine::start(binary, &conf, params, r.set_dns, blog)?;
     let result = tunnel_session(r, &mut engine);
     // the SA was ended over VICI; when charon is gone, Wintun removes the adapter with its address and routes
