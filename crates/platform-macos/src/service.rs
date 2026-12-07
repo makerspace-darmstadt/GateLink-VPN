@@ -67,18 +67,21 @@ pub fn ensure() -> State {
     }
 }
 
-/// Register the helper anew: for one that macOS reports as enabled and doesn't start. That happens after the app
-/// bundle was replaced by another version: the system unloads the helper and keeps calling it enabled, so
-/// `ensure` alone leaves it as it is.
+/// Register the helper anew: for one that macOS reports as enabled and that can't be reached. Seen with a socket
+/// file that something else left in the helper's place, and reported after the app bundle was replaced by
+/// another version; `ensure` alone leaves such a helper as it is.
+///
+/// macOS refuses a registration right after it removed one ("Job is not allowed to bootstrap", for longer than
+/// two seconds on macOS 27; a later one is accepted at once), so this tries for a while. `Missing` after that
+/// can mean "not yet".
 pub fn reregister() -> State {
     // SAFETY: method call on a live object. A failure here shows in the registration that follows
     let _ = unsafe { service().unregisterAndReturnError() };
-    // the system needs a moment before it takes the registration again
     let t0 = std::time::Instant::now();
     loop {
         match ensure() {
-            State::Missing(_) if t0.elapsed() < std::time::Duration::from_secs(2) => {
-                std::thread::sleep(std::time::Duration::from_millis(200));
+            State::Missing(_) if t0.elapsed() < std::time::Duration::from_secs(10) => {
+                std::thread::sleep(std::time::Duration::from_millis(500));
             }
             state => return state,
         }

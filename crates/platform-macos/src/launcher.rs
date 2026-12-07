@@ -61,10 +61,15 @@ impl HelperLauncher for Daemon {
                 helper_ready()?;
                 match connect_soon(socket) {
                     Ok(s) => s,
-                    // registered and allowed, and still not there: macOS unloaded it (the app was replaced by
-                    // another version) and goes on calling it enabled. Registering it anew loads it
+                    // registered and allowed, and still not there: something else left a socket file in its
+                    // place, or macOS unloaded it and goes on calling it enabled. Registering it anew makes
+                    // launchd listen again
                     Err(e) if unregistered(&e) => {
-                        usable(service::reregister())?;
+                        match service::reregister() {
+                            // macOS takes a new registration only some time after it removed the old one
+                            State::Missing(_) => return Err(set_up_again()),
+                            state => usable(state)?,
+                        }
                         connect_soon(socket).map_err(|e| match unregistered(&e) {
                             true => not_running(),
                             false => unreachable_helper(&e),
@@ -115,6 +120,16 @@ fn connect_soon(socket: &Path) -> std::io::Result<UnixStream> {
             Err(e) => return Err(e),
         }
     }
+}
+
+/// The helper was taken out to be registered anew, and macOS hasn't accepted it again yet.
+fn set_up_again() -> String {
+    fgipsec_core::diag(
+        "error",
+        "the VPN helper is being set up again",
+        "it couldn't be reached, so the app registered it anew; macOS needs a moment before it accepts that",
+        "connect again in a moment. If this stays, restart the Mac",
+    )
 }
 
 /// The helper is registered and allowed, and macOS doesn't start it, also not after a new registration.
