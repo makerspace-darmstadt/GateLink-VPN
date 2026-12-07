@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Source changes to strongSwan 6.1.0 that only the Windows build needs. Run in the source directory, after the
+"""Source changes to strongSwan 6.2.0 that only the Windows build needs. Run in the source directory, after the
 patches in ../patches. Every edit names the text it expects and stops the build when it is not there."""
 import sys
 

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* strongSwan 6.1.0 only enables dlopen()/dlsym() when <dlfcn.h> offers dladdr(). Its own Windows layer supplies
+/* strongSwan (6.2.0) only enables dlopen()/dlsym() when <dlfcn.h> offers dladdr(). Its own Windows layer supplies
  * dlopen() and friends, so this header only has to exist and declare dladdr(). */
 #ifndef FGIPSEC_DLFCN_H_
 #define FGIPSEC_DLFCN_H_

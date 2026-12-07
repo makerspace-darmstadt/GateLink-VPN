@@ -10,8 +10,8 @@
 # (`cargo install cargo-deb@3.8.0 cargo-generate-rpm@0.21.0`) and network access for the strongSwan source, unless
 # STRONGSWAN_TARBALL names a copy.
 set -eu
-version=6.1.0
-sha256=fe6c97481298767213cfc2e9a1da29fdd8018d481ff4cb9cf0283099654f20d4
+version=6.2.0
+sha256=d67e527b9d5c4293e5f018e58736e2617f51a2c1761665ca1b6ff34cf3a0421c
 root=$(pwd)
 [ -f "$root/third_party/strongswan/build-linux.sh" ] || { echo "run from the repository root" >&2; exit 1; }
 target=${CARGO_TARGET_DIR:-$root/target}

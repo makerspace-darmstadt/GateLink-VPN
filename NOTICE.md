@@ -27,7 +27,7 @@ or (at your option) any later version, like strongSwan itself, so they can be of
 
 | Part | Licence | Source |
 |---|---|---|
-| strongSwan 6.1.0, with the changes above | GPL-2.0-or-later | https://download.strongswan.org/ and `third_party/strongswan/` |
+| strongSwan 6.2.0, with the changes above | GPL-2.0-or-later | https://download.strongswan.org/ and `third_party/strongswan/` |
 | OpenSSL 3.5 (macOS and Windows packages) | Apache-2.0 | https://github.com/openssl/openssl/releases |
 | Wintun (Windows package, unmodified `wintun.dll`) | WireGuard LLC's licence for prebuilt binaries | https://www.wintun.net/ |
 | IBM Plex Sans and Mono, Noto Emoji | SIL Open Font License 1.1 | `crates/gui/assets/fonts/` |

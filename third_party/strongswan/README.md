@@ -20,8 +20,8 @@ docker build -f third_party/strongswan/Dockerfile -t fgipsec-engine third_party/
 ```
 
 Our plugins are compiled with warnings as errors against the configured source tree. The tarball's SHA-256 is pinned
-in the `Dockerfile`; it is the checksum of the file downloaded for the spikes, not yet compared with a signed
-release file.
+in the `Dockerfile`; it is the checksum of the file from download.strongswan.org and equals the digest GitHub
+lists for the release. The release's PGP signature has not been verified yet.
 
 ## fgattr file format
 

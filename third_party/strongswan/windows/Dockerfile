@@ -22,8 +22,8 @@ RUN cd openssl-${OPENSSL_VERSION} \
  && make -j"$(nproc)" >/dev/null && make install_sw >/dev/null && ls /opt/win/bin /opt/win/lib
 
 FROM openssl AS strongswan
-ARG STRONGSWAN_VERSION=6.1.0
-ARG STRONGSWAN_SHA256=fe6c97481298767213cfc2e9a1da29fdd8018d481ff4cb9cf0283099654f20d4
+ARG STRONGSWAN_VERSION=6.2.0
+ARG STRONGSWAN_SHA256=d67e527b9d5c4293e5f018e58736e2617f51a2c1761665ca1b6ff34cf3a0421c
 RUN curl -fsSLO https://download.strongswan.org/strongswan-${STRONGSWAN_VERSION}.tar.bz2 \
  && echo "${STRONGSWAN_SHA256}  strongswan-${STRONGSWAN_VERSION}.tar.bz2" | sha256sum -c - \
  && apt-get update -qq && apt-get install -y -qq --no-install-recommends bzip2 patch python3-minimal >/dev/null \
