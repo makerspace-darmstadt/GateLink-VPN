@@ -59,7 +59,19 @@ impl HelperLauncher for Daemon {
             // isn't any more (after "Remove from this Mac", the file stays until the next restart).
             Err(e) if unregistered(&e) => {
                 helper_ready()?;
-                connect_soon(socket)?
+                match connect_soon(socket) {
+                    Ok(s) => s,
+                    // registered and allowed, and still not there: macOS unloaded it (the app was replaced by
+                    // another version) and goes on calling it enabled. Registering it anew loads it
+                    Err(e) if unregistered(&e) => {
+                        usable(service::reregister())?;
+                        connect_soon(socket).map_err(|e| match unregistered(&e) {
+                            true => not_running(),
+                            false => unreachable_helper(&e),
+                        })?
+                    }
+                    Err(e) => return Err(unreachable_helper(&e)),
+                }
             }
             Err(e) => return Err(unreachable_helper(&e)),
         };
@@ -92,7 +104,7 @@ fn unreachable_helper(e: &std::io::Error) -> String {
 }
 
 /// Connect to the helper right after its registration: launchd needs a moment to listen on the socket.
-fn connect_soon(socket: &Path) -> Result<UnixStream, String> {
+fn connect_soon(socket: &Path) -> std::io::Result<UnixStream> {
     let t0 = std::time::Instant::now();
     loop {
         match UnixStream::connect(socket) {
@@ -100,9 +112,20 @@ fn connect_soon(socket: &Path) -> Result<UnixStream, String> {
             Err(e) if unregistered(&e) && t0.elapsed() < std::time::Duration::from_secs(3) => {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            Err(e) => return Err(unreachable_helper(&e)),
+            Err(e) => return Err(e),
         }
     }
+}
+
+/// The helper is registered and allowed, and macOS doesn't start it, also not after a new registration.
+fn not_running() -> String {
+    fgipsec_core::diag(
+        "error",
+        "the VPN helper isn't running",
+        "macOS has it registered and doesn't start it; that happens after the app was replaced by another version",
+        "restart the Mac. Or in System Settings → General → Login Items & Extensions, switch this app off and on \
+         again, then connect",
+    )
 }
 
 /// The helper can't be reached: register it from the app bundle and say what the user has to do.
@@ -110,7 +133,12 @@ fn helper_ready() -> Result<(), String> {
     if !service::bundled() {
         return Err(not_installed());
     }
-    match service::ensure() {
+    usable(service::ensure())
+}
+
+/// Ok for a helper the system runs, else what the user has to do.
+fn usable(state: State) -> Result<(), String> {
+    match state {
         State::Enabled => Ok(()),
         State::NeedsApproval => {
             service::open_settings();

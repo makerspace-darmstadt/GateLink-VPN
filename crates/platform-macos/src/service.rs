@@ -67,6 +67,24 @@ pub fn ensure() -> State {
     }
 }
 
+/// Register the helper anew: for one that macOS reports as enabled and doesn't start. That happens after the app
+/// bundle was replaced by another version: the system unloads the helper and keeps calling it enabled, so
+/// `ensure` alone leaves it as it is.
+pub fn reregister() -> State {
+    // SAFETY: method call on a live object. A failure here shows in the registration that follows
+    let _ = unsafe { service().unregisterAndReturnError() };
+    // the system needs a moment before it takes the registration again
+    let t0 = std::time::Instant::now();
+    loop {
+        match ensure() {
+            State::Missing(_) if t0.elapsed() < std::time::Duration::from_secs(2) => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            state => return state,
+        }
+    }
+}
+
 /// Take the helper out of the system again (for an uninstall).
 pub fn remove() -> Result<(), String> {
     // SAFETY: method call on a live object
