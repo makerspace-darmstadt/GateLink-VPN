@@ -405,6 +405,9 @@ pub fn config_for(
     install_virtual_ip = {install_vip}
     keep_alive = {keepalive_s}s
     retransmit_tries = 3
+    # the largest IKE message accepted (default 10000): a gateway that proves its identity with ML-DSA sends its
+    # certificates and signature in one message, 9 kB with a single ML-DSA-65 certificate, more with a chain
+    max_packet = 32000
     filelog {{
         stderr {{
             default = {level}
@@ -1408,6 +1411,7 @@ mod tests {
             "install_routes = no",
             "install_virtual_ip = no",
             "keep_alive = 20s",
+            "max_packet = 32000",
             "socket = unix:///run/fgipsec/charon.vici",
             "eap-mschapv2",
         ] {
