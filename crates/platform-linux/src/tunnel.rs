@@ -7,12 +7,15 @@ use crate::netlink::{self, IfIndex};
 use crate::resolved;
 use fgipsec_core::engine::{Established, TunnelDevice, TunnelOpts};
 use fgipsec_core::net::{IfName, Ipv4Net, Ipv6Net};
+use std::net::IpAddr;
 
 #[derive(Debug, PartialEq)]
 enum Undo {
     Link(IfIndex),
     Route(Ipv4Net),
     Route6(Ipv6Net),
+    /// the host route to a gateway reached over IPv6, on the interface that leads to it
+    Gateway6(Ipv6Net, IfIndex),
     Ipv6Block,
 }
 
@@ -64,7 +67,7 @@ impl Tunnel {
 
 impl Tunnel {
     /// The IPv6 address and routes, when the gateway assigned an address. Returns whether all IPv6 goes through
-    /// the tunnel. The gateway is reached over IPv4, so no route has to be kept for it.
+    /// the tunnel. A gateway reached over IPv6 has its own route by now (`keep_gateway`).
     fn configure6(
         &mut self,
         est: &Established,
@@ -97,19 +100,38 @@ impl Tunnel {
     }
 }
 
-/// The gateway's address for the route that keeps it outside the tunnel. One reached over IPv6 (NAT64) isn't
-/// handled on this system yet: all traffic through the VPN would block or swallow the way to it.
-fn gateway4(est: &Established) -> Result<std::net::Ipv4Addr, String> {
-    match est.gateway {
-        std::net::IpAddr::V4(g) => Ok(g),
-        std::net::IpAddr::V6(g) => Err(fgipsec_core::diag(
-            "error",
-            "this network reaches the gateway over IPv6 only",
-            &format!(
-                "its address here is {g}; sending all traffic through the VPN isn't supported that way yet"
-            ),
-            "use a network with IPv4, or a connection that routes only the VPN's networks",
-        )),
+impl Tunnel {
+    /// Keep the gateway reachable outside the tunnel before everything else goes in: a host route the way
+    /// packets to it go now.
+    fn keep_gateway(&mut self, est: &Established, log: &dyn Fn(String)) -> Result<(), String> {
+        let added = match est.gateway {
+            IpAddr::V4(g) => {
+                let (via, oif) = netlink::route_to(g)?;
+                let host = Ipv4Net::new(g, 32)?;
+                let added = netlink::add_route_via(host, via, oif)?;
+                if added {
+                    self.undo.push(Undo::Route(host));
+                }
+                added
+            }
+            IpAddr::V6(g) => {
+                let (via, oif) = netlink::route_to6(g)?;
+                let host = Ipv6Net::truncated(g, 128)?;
+                let added = netlink::add_route_via6(host, via, oif)?;
+                if added {
+                    self.undo.push(Undo::Gateway6(host, oif));
+                }
+                added
+            }
+        };
+        if !added {
+            // e.g. left by another VPN client: it does the job, and it isn't ours to remove
+            log(format!(
+                "using the existing route to the gateway {}",
+                est.gateway
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -128,19 +150,17 @@ impl TunnelDevice for Tunnel {
             .clone()
             .unwrap_or_else(|| est.gateway_routes().to_vec());
         self.full = routes.iter().any(|r| r.prefix() == 0);
+        // what would take the gateway's own address into the tunnel, or block it: all IPv4 for an IPv4 gateway;
+        // for one reached over IPv6 (NAT64) the IPv6 routes, and the IPv6 block that comes with all IPv4
+        let covered = match est.gateway {
+            IpAddr::V4(_) => self.full,
+            IpAddr::V6(_) => self.full || est.v6.vip.is_some(),
+        };
+        if covered {
+            self.keep_gateway(est, log)?;
+        }
         if self.full {
-            // keep the gateway reachable outside the tunnel, then cover 0/0 with two /1 routes
-            let gateway = gateway4(est)?;
-            let (via, oif) = netlink::route_to(gateway)?;
-            let host = Ipv4Net::new(gateway, 32)?;
-            if netlink::add_route_via(host, via, oif)? {
-                self.undo.push(Undo::Route(host));
-            } else {
-                log(format!(
-                    "using the existing route to the gateway {}",
-                    est.gateway
-                ));
-            }
+            // cover 0/0 with two /1 routes
             routes = Ipv4Net::HALVES.to_vec();
         }
         // IPv6 is extra: when it can't be set up, the tunnel works for IPv4 and IPv6 is treated as not offered
@@ -212,6 +232,7 @@ impl TunnelDevice for Tunnel {
                 Undo::Link(i) => netlink::del_link(*i),
                 Undo::Route(n) => netlink::del_route(*n),
                 Undo::Route6(n) => netlink::del_route6(*n, self.index),
+                Undo::Gateway6(n, oif) => netlink::del_route6(*n, *oif),
                 Undo::Ipv6Block => netlink::del_ipv6_block(),
             };
             if let Err(e) = r {
@@ -226,7 +247,7 @@ mod tests {
     //! Real kernel tests in a throwaway network namespace: run with `scripts/netns-test.sh`.
     use super::*;
     use fgipsec_core::net::{IfName, Mtu};
-    use std::net::Ipv4Addr;
+    use std::net::{Ipv4Addr, Ipv6Addr};
 
     fn est(remote_ts: &[&str]) -> Established {
         Established {
@@ -311,6 +332,86 @@ mod tests {
             netlink::route_to(Ipv4Addr::new(203, 0, 113, 9)).unwrap().1,
             ui,
             "back to normal"
+        );
+    }
+
+    /// An uplink without IPv4 and a gateway behind NAT64. Returns the uplink, the router and the gateway.
+    fn nat64() -> (IfIndex, Ipv6Addr, Ipv6Addr) {
+        let up: IfName = "fgipsecup0".parse().unwrap();
+        netlink::add_dummy_for_tests(&up, "2001:db8:1::10".parse::<Ipv6Addr>().unwrap(), 64)
+            .unwrap();
+        let ui = netlink::link_index(&up).unwrap().unwrap();
+        let router: Ipv6Addr = "fe80::1".parse().unwrap();
+        netlink::add_route_via6("::/0".parse().unwrap(), Some(router), ui).unwrap();
+        (ui, router, "64:ff9b::c633:6407".parse().unwrap())
+    }
+
+    #[test]
+    #[ignore]
+    fn full_tunnel_keeps_a_gateway_behind_nat64_outside_the_ipv6_block() {
+        let (ui, router, gateway) = nat64();
+        let other: Ipv6Addr = "2001:db8:2::1".parse().unwrap();
+        let mut e = est(&["0.0.0.0/0"]);
+        e.gateway = gateway.into();
+
+        let mut t = Tunnel::create(&opts(None), &quiet).unwrap();
+        t.configure(&e, &opts(None), &quiet).unwrap();
+        assert!(t.full);
+        assert_eq!(
+            netlink::route_to6(gateway).unwrap(),
+            (Some(router), ui),
+            "gateway stays reachable"
+        );
+        assert!(netlink::route_to6(other).is_err(), "the rest is blocked");
+        assert_eq!(
+            netlink::route_to(Ipv4Addr::new(203, 0, 113, 9)).unwrap().1,
+            t.index,
+            "IPv4 goes in"
+        );
+        t.down(&quiet);
+        assert_eq!(
+            netlink::route_to6(other).unwrap(),
+            (Some(router), ui),
+            "back to normal"
+        );
+        assert_eq!(
+            netlink::purge().unwrap(),
+            1,
+            "only the test's default route is left"
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn all_ipv6_through_a_split_tunnel_keeps_a_gateway_behind_nat64_outside() {
+        // only some IPv4 networks, but the gateway assigned an IPv6 address and routes all of IPv6
+        let (ui, router, gateway) = nat64();
+        let mut e = est(&["10.10.0.0/16"]);
+        e.gateway = gateway.into();
+        e.v6.vip = Some("fd00:98::2".parse().unwrap());
+        e.v6.remote_ts = vec![Ipv6Net::ALL];
+
+        let mut t = Tunnel::create(&opts(None), &quiet).unwrap();
+        t.configure(&e, &opts(None), &quiet).unwrap();
+        assert!(!t.full);
+        assert_eq!(t.routes6, Ipv6Net::HALVES);
+        assert_eq!(
+            netlink::route_to6(gateway).unwrap(),
+            (Some(router), ui),
+            "gateway stays outside"
+        );
+        assert_eq!(
+            netlink::route_to6("2001:db8:2::1".parse().unwrap())
+                .unwrap()
+                .1,
+            t.index,
+            "everything else goes in"
+        );
+        t.down(&quiet);
+        assert_eq!(
+            netlink::purge().unwrap(),
+            1,
+            "only the test's default route is left"
         );
     }
 

@@ -221,6 +221,44 @@ pub fn route_to(dst: Ipv4Addr) -> Result<(Option<Ipv4Addr>, IfIndex), String> {
     Ok((gw, IfIndex::from_kernel(oif)?))
 }
 
+/// `route_to` for an IPv6 address. The next hop is usually link-local and means nothing without the interface.
+pub fn route_to6(dst: Ipv6Addr) -> Result<(Option<Ipv6Addr>, IfIndex), String> {
+    let msg = RouteMessageBuilder::<Ipv6Addr>::new()
+        .destination_prefix(dst, 128)
+        .build();
+    let r = with_handle(async |h| h.route().get(msg).execute().try_next().await)
+        .map_err(|e| format!("no route to {dst}: {e}"))?
+        .ok_or_else(|| format!("no route to {dst}"))?;
+    let mut gw = None;
+    let mut oif = None;
+    for a in &r.attributes {
+        match a {
+            RouteAttribute::Gateway(RouteAddress::Inet6(g)) => gw = Some(*g),
+            RouteAttribute::Oif(i) => oif = Some(*i),
+            _ => {}
+        }
+    }
+    let oif = oif.ok_or_else(|| format!("route to {dst} has no output interface"))?;
+    Ok((gw, IfIndex::from_kernel(oif)?))
+}
+
+/// `add_route_via` for IPv6: the host route to a gateway that is reached over IPv6 (NAT64).
+pub fn add_route_via6(
+    net: Ipv6Net,
+    gateway: Option<Ipv6Addr>,
+    index: IfIndex,
+) -> Result<bool, String> {
+    let mut b = v6_route(net).output_interface(index.get());
+    if let Some(g) = gateway {
+        b = b.gateway(g);
+    }
+    with_handle(async |h| match h.route().add(b.build()).execute().await {
+        Ok(()) => Ok(true),
+        Err(rtnetlink::Error::NetlinkError(e)) if e.raw_code() == -libc::EEXIST => Ok(false),
+        Err(e) => Err(e),
+    })
+}
+
 /// The IPv4 address of interface `name` and the IPv4 networks routed through it (main table), for an interface another
 /// program set up. Needs no privileges.
 pub fn ipv4_of(name: &IfName) -> Result<(Option<Ipv4Addr>, Vec<Ipv4Net>), String> {
@@ -364,7 +402,12 @@ pub fn add_foreign_route_for_tests(
 
 /// A dummy "uplink" with an address, for the kernel tests.
 #[cfg(test)]
-pub fn add_dummy_for_tests(name: &IfName, addr: Ipv4Addr, prefix: u8) -> Result<(), String> {
+pub fn add_dummy_for_tests(
+    name: &IfName,
+    addr: impl Into<std::net::IpAddr>,
+    prefix: u8,
+) -> Result<(), String> {
+    let addr = addr.into();
     with_handle(async |h| {
         h.link()
             .add(rtnetlink::LinkDummy::new(&name.to_string()).build())
@@ -374,12 +417,7 @@ pub fn add_dummy_for_tests(name: &IfName, addr: Ipv4Addr, prefix: u8) -> Result<
     let i = link_index(name)?.ok_or("dummy interface missing")?;
     link_up(i, Mtu::try_from(1500).expect("in range"))?;
     // the kernel adds its own link route for the prefix
-    with_handle(async |h| {
-        h.address()
-            .add(i.get(), addr.into(), prefix)
-            .execute()
-            .await
-    })
+    with_handle(async |h| h.address().add(i.get(), addr, prefix).execute().await)
 }
 
 #[cfg(test)]
@@ -455,6 +493,31 @@ mod tests {
         assert_eq!((gw, oif), (Some(Ipv4Addr::new(192, 0, 2, 1)), ui));
         add_route_via("198.51.100.7/32".parse().unwrap(), gw, oif).unwrap();
         assert_eq!(purge().unwrap(), 2, "our default + host route");
+        del_link(ui).unwrap();
+    }
+
+    #[test]
+    #[ignore]
+    fn route_to6_finds_the_path_and_host_route_goes_via_it() {
+        // an uplink without IPv4: a default route to the router's link-local address, as a router advertisement
+        // sets it up
+        let up: IfName = "fgipsecup0".parse().unwrap();
+        add_dummy_for_tests(&up, "2001:db8:1::10".parse::<Ipv6Addr>().unwrap(), 64).unwrap();
+        let ui = link_index(&up).unwrap().unwrap();
+        let router: Ipv6Addr = "fe80::1".parse().unwrap();
+        add_route_via6("::/0".parse().unwrap(), Some(router), ui).unwrap();
+        let gateway: Ipv6Addr = "64:ff9b::c633:6407".parse().unwrap();
+        let (gw, oif) = route_to6(gateway).unwrap();
+        assert_eq!((gw, oif), (Some(router), ui));
+        let host = Ipv6Net::truncated(gateway, 128).unwrap();
+        assert!(add_route_via6(host, gw, oif).unwrap());
+        // the host route is more specific than the block
+        add_ipv6_block().unwrap();
+        assert_eq!(route_to6(gateway).unwrap(), (Some(router), ui));
+        assert!(route_to6("2001:db8:2::1".parse().unwrap()).is_err());
+        del_route6(host, ui).unwrap();
+        assert!(route_to6(gateway).is_err(), "the block covers it now");
+        assert_eq!(purge().unwrap(), 3, "our default + the block");
         del_link(ui).unwrap();
     }
 }
