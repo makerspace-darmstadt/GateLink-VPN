@@ -4,6 +4,7 @@
 //! through it disappear with charon; what doesn't is undone here and remembered for `route::purge` and
 //! `dns::remove`.
 
+use crate::block::Refuse6;
 use crate::dns::Rule;
 use crate::route::{self, Kept, Luid};
 use fgipsec_core::engine::{Established, TunnelDevice, TunnelOpts};
@@ -21,6 +22,8 @@ pub struct Tunnel {
     added6: Vec<Ipv6Net>,
     full: bool,
     dns: Option<Rule>,
+    /// set while IPv6 is blocked: programs get an error at once instead of waiting
+    refuse6: Option<Refuse6>,
 }
 
 impl Tunnel {
@@ -37,6 +40,7 @@ impl Tunnel {
             added6: vec![],
             full: false,
             dns: None,
+            refuse6: None,
         })
     }
 
@@ -73,7 +77,8 @@ impl Tunnel {
     }
 
     /// All IPv4 goes through the tunnel and IPv6 doesn't: send IPv6 into the adapter too, where nothing carries
-    /// it, or it would go around the VPN.
+    /// it, or it would go around the VPN. The routes are the block; the filter on top only makes programs fail
+    /// at once instead of waiting for a timeout.
     fn block6(&mut self, log: &dyn Fn(String)) {
         for half in Ipv6Net::HALVES {
             // a half that already goes through the tunnel has its route there
@@ -85,6 +90,18 @@ impl Tunnel {
                 // also when the system has IPv6 turned off: then there is nothing to block
                 Err(e) => log(format!(
                     "WARNING: IPv6 ({half}) couldn't be blocked and may go around the VPN: {e}"
+                )),
+            }
+        }
+        // only when nothing of IPv6 goes through the tunnel: the filter refuses all of it on the adapter
+        if self.routes6.is_empty() && !self.added6.is_empty() {
+            match Refuse6::set(self.luid) {
+                Ok(r) => {
+                    log("IPv6 is blocked while the VPN is up".into());
+                    self.refuse6 = Some(r);
+                }
+                Err(e) => log(format!(
+                    "IPv6 is blocked, but programs that try it will wait for a timeout: {e}"
                 )),
             }
         }
@@ -180,6 +197,7 @@ impl TunnelDevice for Tunnel {
     /// Undo everything, newest first; each step independent.
     fn down(&mut self, log: &dyn Fn(String)) {
         self.dns = None;
+        self.refuse6 = None;
         // charon may be gone already, and the adapter and its routes with it: then there is nothing to remove
         let device = route::adapter().is_some();
         while let Some(r) = self.added.pop() {

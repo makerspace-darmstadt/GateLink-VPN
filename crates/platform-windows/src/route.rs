@@ -39,7 +39,7 @@ impl Luid {
         self.0
     }
 
-    fn value(self) -> u64 {
+    pub(crate) fn value(self) -> u64 {
         // SAFETY: every bit pattern of the union is a valid u64
         unsafe { self.0.Value }
     }
