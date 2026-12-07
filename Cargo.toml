@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/core", "crates/strongswan", "crates/platform-linux", "crates/platform-macos", "crates/platform-windows", "crates/helper", "crates/gui"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 # egui needs 1.95
 rust-version = "1.95"
