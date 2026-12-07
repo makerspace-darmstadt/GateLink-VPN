@@ -156,12 +156,11 @@ impl TunnelDevice for Tunnel {
         self.routes = routes;
         if o.set_dns {
             // a network without IPv4 (IPv6 only, the gateway behind NAT64): macOS gives programs no IPv4
-            // address for a name unless the tunnel is the main IPv4 service, which also takes the network's IPv6
-            let lone = !crate::dns::network_has_ipv4();
+            // address for a name unless the tunnel has an IPv4 entry of its own (see dns.rs)
             let device = self.ifname.to_string();
-            let main = (lone && self.full).then_some((device.as_str(), est.vip));
+            let lone = (!crate::dns::network_has_ipv4()).then_some((device.as_str(), est.vip));
             // a DNS failure leaves a working tunnel: warn, don't fail
-            match Resolver::set(&est.dns, self.full, &o.dns_domains, main) {
+            match Resolver::set(&est.dns, self.full, &o.dns_domains, lone) {
                 Ok(Some(r)) => {
                     log(format!(
                         "DNS: {} for {}",
@@ -181,14 +180,13 @@ impl TunnelDevice for Tunnel {
                         }
                     ));
                     self.dns = Some(r);
-                    if main.is_some() {
-                        log("this network has no IPv4: the tunnel is the system's main IPv4 service".into());
-                    } else if lone {
-                        log("WARNING: this network has no IPv4, and only part of the traffic goes through \
-                             the VPN: macOS gives most programs no IPv4 address for a name, so the VPN's names \
-                             don't resolve in them. Addresses work. Sending all traffic through the VPN \
-                             avoids it"
-                            .into());
+                    if lone.is_some() {
+                        log(if self.full {
+                            "this network has no IPv4: the tunnel is the system's main IPv4 service".into()
+                        } else {
+                            "this network has no IPv4: the VPN's names are asked for through the tunnel only"
+                                .into()
+                        });
                     }
                 }
                 Ok(None) if est.dns.is_empty() => log("the gateway sent no DNS servers".into()),
