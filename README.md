@@ -152,11 +152,12 @@ preset; for a gateway without post-quantum key exchange, switch to Classical the
 ## What it does not do (yet)
 
 - SSL VPN, IKEv1, or any FortiClient feature beyond the IPsec VPN (endpoint compliance, ZTNA, EMS).
-- One-time codes (FortiToken) as a second factor inside the VPN login. A second factor at your identity
-  provider works.
+- One-time codes or push (FortiToken) as a second factor inside the VPN login. Left out on purpose: FortiOS
+  asks for them in a way only FortiClient speaks. A second factor at your identity provider works.
 - A certificate together with a username and password or single sign-on, and certificates whose key stays in
   the system's certificate store or on a smart card: certificate and key have to be in files you choose.
-- Connecting automatically at login, or reconnecting on its own.
+- Connecting automatically at login, or reconnecting on its own. Left out on purpose: you connect, and you
+  connect again.
 - Post-quantum authentication as something to rely on. The key exchange is quantum-safe; the proofs of identity
   are usually classical. ML-DSA certificates work in our lab against FortiOS 8.0.3, which needs
   `digital-signature-auth enable` on the gateway: signing in with an ML-DSA-65 certificate on Linux and macOS,
