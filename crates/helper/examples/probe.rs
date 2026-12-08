@@ -20,6 +20,9 @@
 //!   IPV6 (1)                                  ask for an IPv6 address and networks too
 //!   PING6_TARGET                              with PING_TARGET: also ping this IPv6 address through the tunnel
 //!   PING_TARGET                               set up the tunnel device and ping this address through it
+//!   ROUTES (full | "10.0.0.0/8,fd00:10::/64")  all traffic, or only these networks, as the profile's routing
+//!                                             choices; unset: the gateway's routes
+//!   OWN_DNS ("192.0.2.53,...")                DNS servers of our own instead of the gateway's
 //!   HOLD (seconds)                            keep the tunnel up that long after the pings
 //!   DNS_DOMAINS ("a.example,b.example")       macOS: set up the VPN's DNS servers for these domains (with
 //!                                             ROUTES=full for every name) and print the system's resolvers;
@@ -31,7 +34,8 @@
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 fn main() {
     if let Err(e) = probe::run() {
-        eprintln!("{e}");
+        // "error" in the line: the lab scripts show only lines they know, and this one must be among them
+        eprintln!("probe ended with an error: {e}");
         std::process::exit(1);
     }
 }
@@ -179,10 +183,12 @@ mod probe {
 
     /// DNS_DOMAINS set, or everything through the tunnel: the cases in which the VPN's DNS servers get used.
     fn wants_dns() -> bool {
-        cfg!(any(target_os = "macos", windows))
-            && (var("DNS_DOMAINS").is_some()
-                || var("DNS").is_some()
-                || var("ROUTES").as_deref() == Some("full"))
+        // Linux: only when asked for. There charon's `resolve` plugin hands the servers to the system's resolvconf,
+        // or writes them to a file in the run directory when there is none.
+        var("DNS_DOMAINS").is_some()
+            || var("DNS").is_some()
+            || var("OWN_DNS").is_some()
+            || (cfg!(any(target_os = "macos", windows)) && var("ROUTES").as_deref() == Some("full"))
     }
 
     /// Three pings with `size` bytes, two seconds for each answer.
@@ -214,15 +220,30 @@ mod probe {
         ifname: IfName,
         target: &str,
     ) -> Result<(), String> {
+        // ROUTES=full: everything through the tunnel, as the profile's "All traffic"; a list: "Only these networks"
+        let (routes, routes6) = match var("ROUTES").as_deref() {
+            None => (None, None),
+            Some("full") => (
+                Some(vec![fgipsec_core::net::Ipv4Net::ALL]),
+                Some(vec![fgipsec_core::net::Ipv6Net::ALL]),
+            ),
+            Some(list) => {
+                let (v4, v6) = fgipsec_core::net::parse_networks(list)?;
+                (Some(v4), Some(v6))
+            }
+        };
+        let own_dns = var("OWN_DNS")
+            .map(|l| fgipsec_core::config::Network::parse_dns_servers(&l))
+            .transpose()?
+            .unwrap_or_default();
         let opts = TunnelOpts {
             ifname,
             mtu: Mtu::try_from(1400)?,
-            // ROUTES=full: everything through the tunnel, as the profile's "All traffic"
-            routes: (var("ROUTES").as_deref() == Some("full"))
-                .then(|| vec![fgipsec_core::net::Ipv4Net::ALL]),
+            routes,
+            routes6,
             block_ipv6: var("ROUTES").as_deref() == Some("full"),
             set_dns: wants_dns(),
-            dns_servers: vec![],
+            dns_servers: own_dns,
             pushed_dns_domains: true,
             // the profile's domains and the gateway's, as the helper's session merges them
             dns_domains: est.match_domains(
@@ -232,6 +253,22 @@ mod probe {
                     .unwrap_or_default(),
             ),
         };
+        // what the helper's session does around the device: its warnings, and the profile's DNS servers in the
+        // place of the gateway's
+        for w in fgipsec_helper::session::override_warnings(est, &opts) {
+            println!("{w}");
+        }
+        let (hosts, hosts6) = est.dns_hosts(&opts);
+        println!(
+            "DNSROUTES {:?} {:?}",
+            hosts.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            hosts6.iter().map(ToString::to_string).collect::<Vec<_>>()
+        );
+        let mut est = est.clone();
+        if opts.set_dns && !opts.dns_servers.is_empty() {
+            est.dns = opts.dns_servers.clone();
+        }
+        let est = &est;
         let log = |l: String| eprintln!("tunnel: {l}");
         #[cfg(target_os = "linux")]
         let mut tun = match transport {
@@ -249,6 +286,10 @@ mod probe {
             Tunnel::attach(&log)?
         };
         let result = tun.configure(est, &opts, &log).and_then(|()| {
+            for w in fgipsec_helper::session::dns_warnings(est, &opts, tun.routes(), tun.routes6())
+            {
+                println!("{w}");
+            }
             println!(
                 "TUNNEL {} routes={:?} routes6={:?}",
                 opts.ifname,
@@ -351,11 +392,18 @@ mod probe {
             println!("CLEANUP stale charon={stale} routes={routes} dns rule={dns}");
             lock
         };
+        // Linux: the name the DNS servers are given to resolvconf under, as the helper does; none with servers of
+        // our own, which charon then doesn't ask for
+        #[cfg(target_os = "linux")]
+        let dns_name = (wants_dns() && var("OWN_DNS").is_none())
+            .then(|| charon::resolvconf_name(&ifname, charon::resolvconf_target().as_deref()));
+        #[cfg(not(target_os = "linux"))]
+        let dns_name = wants_dns().then(|| "fgattr".to_string());
         let conf = charon::write_config(&charon::config_for(
             &binary,
             20,
             var("VERBOSE").is_some(),
-            wants_dns().then_some("fgattr"),
+            dns_name.as_deref(),
             transport,
         ))?;
         let mut engine =

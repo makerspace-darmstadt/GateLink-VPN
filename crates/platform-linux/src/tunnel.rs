@@ -78,7 +78,7 @@ impl Tunnel {
             return Ok(false);
         };
         netlink::add_addr6(self.index, vip)?;
-        let mut routes = est.wanted6(o.routes.as_deref());
+        let mut routes = est.wanted6(o);
         let full = routes.iter().any(|r| r.prefix() == 0);
         if full {
             routes = Ipv6Net::HALVES.to_vec();
@@ -145,10 +145,7 @@ impl TunnelDevice for Tunnel {
     ) -> Result<(), String> {
         netlink::link_up(self.index, o.mtu)?;
         netlink::add_addr(self.index, est.vip)?;
-        let mut routes = o
-            .routes
-            .clone()
-            .unwrap_or_else(|| est.gateway_routes().to_vec());
+        let mut routes = est.wanted(o);
         self.full = routes.iter().any(|r| r.prefix() == 0);
         // what would take the gateway's own address into the tunnel, or block it: all IPv4 for an IPv4 gateway;
         // for one reached over IPv6 (NAT64) the IPv6 routes, and the IPv6 block that comes with all IPv4
@@ -265,6 +262,14 @@ mod tests {
         TunnelOpts {
             ifname: "fgipsectest0".parse().unwrap(),
             mtu: Mtu::try_from(1400).unwrap(),
+            // as the profile's choices: the gateway's, all traffic, or a list without IPv6 networks
+            routes6: routes.as_ref().map(|r| {
+                if r.iter().any(|n| n.prefix() == 0) {
+                    vec![Ipv6Net::ALL]
+                } else {
+                    vec![]
+                }
+            }),
             routes,
             block_ipv6: true,
             set_dns: false,

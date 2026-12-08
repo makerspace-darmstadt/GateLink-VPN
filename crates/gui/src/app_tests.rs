@@ -1301,6 +1301,14 @@ fn typing_a_custom_route_is_not_reformatted_halfway() {
             .custom_routes,
         ["10.0.0.0/8".parse::<net::Ipv4Net>().unwrap()]
     );
+    // the same field takes IPv6 networks; they go to their own list
+    type_slowly(&ctx, &mut app, Field::CustomRoutes, ",fd00:10::/64");
+    let n = &app.cfg.profiles[0].fortigate().unwrap().network;
+    assert_eq!(n.custom_routes.len(), 1);
+    assert_eq!(
+        n.custom_routes6,
+        ["fd00:10::/64".parse::<net::Ipv6Net>().unwrap()]
+    );
 }
 
 #[test]

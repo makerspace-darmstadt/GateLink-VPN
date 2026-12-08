@@ -52,7 +52,7 @@ impl Tunnel {
             return Ok(false);
         };
         route::set_addr6(&self.ifname, vip)?;
-        let mut routes = est.wanted6(o.routes.as_deref());
+        let mut routes = est.wanted6(o);
         let full = routes.iter().any(|r| r.prefix() == 0);
         if full {
             routes = Ipv6Net::HALVES.to_vec();
@@ -111,10 +111,7 @@ impl TunnelDevice for Tunnel {
         log: &dyn Fn(String),
     ) -> Result<(), String> {
         route::set_addr(&self.ifname, est.vip, o.mtu)?;
-        let mut routes = o
-            .routes
-            .clone()
-            .unwrap_or_else(|| est.gateway_routes().to_vec());
+        let mut routes = est.wanted(o);
         self.full = routes.iter().any(|r| r.prefix() == 0);
         // what would take the gateway's own address into the tunnel, or block it: all IPv4 for an IPv4 gateway;
         // for one reached over IPv6 (NAT64) the IPv6 routes, and the IPv6 block that comes with all IPv4

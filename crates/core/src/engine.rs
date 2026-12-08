@@ -26,7 +26,8 @@ pub struct Established {
     pub remote_ts: Vec<Ipv4Net>,
     /// the split networks the gateway pushed (INTERNAL_IP4_SUBNET); empty: none, or the engine can't ask for them
     pub split_include: Vec<Ipv4Net>,
-    /// the VPN's DNS servers, where the helper sets up DNS itself (macOS); empty where the engine does (Linux)
+    /// the VPN's DNS servers: the gateway's, or the profile's own once the session has put them here. The helper
+    /// sets them up itself (macOS, Windows) or only checks the routes to them (Linux, where the engine does)
     pub dns: Vec<IpAddr>,
     /// the domains the gateway wants resolved through its DNS servers (INTERNAL_DNS_DOMAIN); empty: none, or the
     /// engine can't ask for them
@@ -58,17 +59,71 @@ impl Established6 {
 }
 
 impl Established {
-    /// The IPv6 networks to route for the profile's routing choice (`routes`: None as the gateway says, Some with
-    /// 0.0.0.0/0 everything, Some otherwise an IPv4-only list). Nothing without an IPv6 address.
-    pub fn wanted6(&self, routes: Option<&[Ipv4Net]>) -> Vec<Ipv6Net> {
+    /// The IPv4 networks to route: the profile's (`o.routes`), else what the gateway says; and a route of its own
+    /// for each of the gateway's DNS servers that would be outside them (`dns_hosts`).
+    pub fn wanted(&self, o: &TunnelOpts) -> Vec<Ipv4Net> {
+        let mut r = self.chosen(o);
+        r.extend(self.dns_hosts(o).0);
+        r
+    }
+
+    /// The same for IPv6. Nothing without an IPv6 address.
+    pub fn wanted6(&self, o: &TunnelOpts) -> Vec<Ipv6Net> {
+        let mut r = self.chosen6(o);
+        r.extend(self.dns_hosts(o).1);
+        r
+    }
+
+    fn chosen(&self, o: &TunnelOpts) -> Vec<Ipv4Net> {
+        o.routes
+            .clone()
+            .unwrap_or_else(|| self.gateway_routes().to_vec())
+    }
+
+    fn chosen6(&self, o: &TunnelOpts) -> Vec<Ipv6Net> {
         if self.v6.vip.is_none() {
             return vec![];
         }
-        match routes {
-            None => self.v6.gateway_routes().to_vec(),
-            Some(r) if r.iter().any(|n| n.prefix() == 0) => vec![Ipv6Net::ALL],
-            Some(_) => vec![],
+        o.routes6
+            .clone()
+            .unwrap_or_else(|| self.v6.gateway_routes().to_vec())
+    }
+
+    /// The gateway's DNS servers that get a host route through the tunnel: those in use (the profile sets up DNS
+    /// and names no servers of its own) that the routed networks leave out and a traffic selector carries. A
+    /// gateway whose split networks, or a profile whose list, forgets the DNS server would otherwise have its
+    /// names asked over the normal network, where that server doesn't answer. `self.dns` must still hold the
+    /// gateway's servers.
+    pub fn dns_hosts(&self, o: &TunnelOpts) -> (Vec<Ipv4Net>, Vec<Ipv6Net>) {
+        let (mut v4, mut v6) = (Vec::new(), Vec::new());
+        if !o.set_dns || !o.dns_servers.is_empty() {
+            return (v4, v6);
         }
+        let (routes, routes6) = (self.chosen(o), self.chosen6(o));
+        for ip in &self.dns {
+            match ip {
+                IpAddr::V4(a) => {
+                    let h = Ipv4Net::host(*a);
+                    if !routes.iter().any(|n| n.contains(&h))
+                        && self.remote_ts.iter().any(|n| n.contains(&h))
+                        && !v4.contains(&h)
+                    {
+                        v4.push(h);
+                    }
+                }
+                IpAddr::V6(a) => {
+                    let h = Ipv6Net::host(*a);
+                    if self.v6.vip.is_some()
+                        && !routes6.iter().any(|n| n.contains(&h))
+                        && self.v6.remote_ts.iter().any(|n| n.contains(&h))
+                        && !v6.contains(&h)
+                    {
+                        v6.push(h);
+                    }
+                }
+            }
+        }
+        (v4, v6)
     }
 
     /// The domains to resolve through the VPN's DNS servers: the profile's, then those the gateway pushed that the
@@ -121,6 +176,8 @@ pub struct TunnelOpts {
     pub mtu: Mtu,
     /// None = use the gateway's traffic selectors; Some = override (0.0.0.0/0 = full tunnel)
     pub routes: Option<Vec<Ipv4Net>>,
+    /// the same for IPv6 (::/0 = all IPv6); used when the gateway assigned an IPv6 address
+    pub routes6: Option<Vec<Ipv6Net>>,
     pub block_ipv6: bool,
     pub set_dns: bool,
     /// the DNS servers to use instead of the gateway's; empty: the gateway's
@@ -188,19 +245,117 @@ mod tests {
             dns: vec![],
             dns_domains: vec![],
         };
-        let all4 = [Ipv4Net::ALL];
-        let custom = ["10.0.0.0/8".parse::<Ipv4Net>().unwrap()];
+        let o = |routes6: Option<&[&str]>| TunnelOpts {
+            routes6: routes6.map(|r| r.iter().map(|n| n.parse().unwrap()).collect()),
+            ..opts()
+        };
         e.v6.remote_ts = vec![Ipv6Net::ALL];
-        assert!(e.wanted6(None).is_empty(), "no address: nothing to route");
-        e.v6.vip = Some("fd00:98::2".parse().unwrap());
-        assert_eq!(e.wanted6(None), [Ipv6Net::ALL], "the selector");
-        e.v6.split_include = vec!["fd00:10::/64".parse().unwrap()];
-        assert_eq!(e.wanted6(None), e.v6.split_include, "split networks win");
-        assert_eq!(e.wanted6(Some(&all4)), [Ipv6Net::ALL], "all traffic");
         assert!(
-            e.wanted6(Some(&custom)).is_empty(),
-            "a custom list is IPv4 only"
+            e.wanted6(&o(None)).is_empty(),
+            "no address: nothing to route"
         );
+        assert!(
+            e.wanted6(&o(Some(&["::/0"]))).is_empty(),
+            "nor with all traffic"
+        );
+        e.v6.vip = Some("fd00:98::2".parse().unwrap());
+        assert_eq!(e.wanted6(&o(None)), [Ipv6Net::ALL], "the selector");
+        e.v6.split_include = vec!["fd00:10::/64".parse().unwrap()];
+        assert_eq!(
+            e.wanted6(&o(None)),
+            e.v6.split_include,
+            "split networks win"
+        );
+        assert_eq!(
+            e.wanted6(&o(Some(&["::/0"]))),
+            [Ipv6Net::ALL],
+            "all traffic"
+        );
+        assert_eq!(
+            e.wanted6(&o(Some(&["fd00:20::/64"]))),
+            ["fd00:20::/64".parse::<Ipv6Net>().unwrap()],
+            "the profile's list"
+        );
+        assert!(
+            e.wanted6(&o(Some(&[]))).is_empty(),
+            "a list without IPv6 networks"
+        );
+    }
+
+    fn opts() -> TunnelOpts {
+        TunnelOpts {
+            ifname: "fgipsec0".parse().unwrap(),
+            mtu: Mtu::try_from(1400).unwrap(),
+            routes: None,
+            routes6: None,
+            block_ipv6: true,
+            set_dns: true,
+            dns_servers: vec![],
+            dns_domains: vec![],
+            pushed_dns_domains: true,
+        }
+    }
+
+    #[test]
+    fn a_dns_server_of_the_gateway_outside_the_routes_gets_its_own() {
+        let nets = |v: &[&str]| -> Vec<Ipv4Net> { v.iter().map(|n| n.parse().unwrap()).collect() };
+        let mut e = Established {
+            gateway: Ipv4Addr::new(198, 51, 100, 7).into(),
+            v6: Established6::default(),
+            vip: Ipv4Addr::new(10, 98, 0, 2),
+            remote_ts: nets(&["10.0.0.0/8"]),
+            split_include: nets(&["10.10.0.0/16"]),
+            dns: vec![
+                "10.10.0.53".parse().unwrap(), // inside the split network
+                "10.20.0.53".parse().unwrap(), // outside it, inside the selector
+                "10.20.0.53".parse().unwrap(), // once is enough
+                "192.0.2.53".parse().unwrap(), // outside the selector: a route wouldn't help
+                "fd00:179::53".parse().unwrap(),
+            ],
+            dns_domains: vec![],
+        };
+        assert_eq!(e.wanted(&opts()), nets(&["10.10.0.0/16", "10.20.0.53/32"]));
+        assert!(
+            e.wanted6(&opts()).is_empty(),
+            "no IPv6 address, no IPv6 route"
+        );
+        // the profile's list
+        let custom = TunnelOpts {
+            routes: Some(nets(&["10.20.0.0/16"])),
+            ..opts()
+        };
+        assert_eq!(e.wanted(&custom), nets(&["10.20.0.0/16", "10.10.0.53/32"]));
+        // all traffic covers every server
+        let full = TunnelOpts {
+            routes: Some(vec![Ipv4Net::ALL]),
+            ..opts()
+        };
+        assert_eq!(e.wanted(&full), [Ipv4Net::ALL]);
+        // DNS left alone, or the profile's own servers (the session has put them in `dns`): no routes for them
+        let off = TunnelOpts {
+            set_dns: false,
+            ..opts()
+        };
+        assert_eq!(e.wanted(&off), nets(&["10.10.0.0/16"]));
+        let own = TunnelOpts {
+            dns_servers: e.dns.clone(),
+            ..opts()
+        };
+        assert_eq!(e.wanted(&own), nets(&["10.10.0.0/16"]));
+
+        e.v6 = Established6 {
+            vip: Some("fd00:98::2".parse().unwrap()),
+            remote_ts: vec!["fd00:179::/64".parse().unwrap()],
+            split_include: vec!["fd00:179:0:0:1::/80".parse().unwrap()],
+        };
+        assert_eq!(
+            e.wanted6(&opts()),
+            [
+                "fd00:179:0:0:1::/80".parse::<Ipv6Net>().unwrap(),
+                "fd00:179::53/128".parse().unwrap()
+            ]
+        );
+        assert_eq!(e.dns_hosts(&opts()).0, nets(&["10.20.0.53/32"]));
     }
 
     #[test]

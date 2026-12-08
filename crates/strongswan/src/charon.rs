@@ -1273,8 +1273,32 @@ pub fn connect(
         est.v6.split_include = pushed.split_include6;
     }
     est.dns = pushed.dns;
+    if est.dns.is_empty() {
+        // Linux: the `resolve` plugin asked for them and has set them up; the helper only checks the routes to them
+        est.dns = installed_dns(&lines);
+    }
     est.dns_domains = pushed.dns_domains;
     Ok(est)
+}
+
+/// The DNS servers that strongSwan's `resolve` plugin says it installed, from charon's log of the connection
+/// attempt ("installing DNS server 10.1.2.3 via resolvconf", or "... to <file>"), without repeats. A plugin whose
+/// attribute another plugin asked for is never shown it, so the log is the only place to learn them.
+pub fn installed_dns(lines: &[String]) -> Vec<IpAddr> {
+    let mut out: Vec<IpAddr> = Vec::new();
+    for l in lines {
+        let ip = l
+            .split_once("installing DNS server ")
+            .and_then(|(_, rest)| rest.split(' ').next())
+            .and_then(|a| a.parse().ok());
+        if let Some(ip) = ip
+            && !out.contains(&ip)
+            && out.len() < 8
+        {
+            out.push(ip);
+        }
+    }
+    out
 }
 
 /// The virtual IP and remote traffic selectors of our SA (`list-sas`).
@@ -1740,6 +1764,29 @@ mod tests {
         p.ike_port = Port::new(4500).unwrap();
         let t = text(&p);
         assert!(!t.contains("if_id_in") && !t.contains("if_id_out"), "{t}");
+    }
+
+    #[test]
+    fn the_dns_servers_the_resolve_plugin_installed_are_read_from_the_log() {
+        let lines: Vec<String> = [
+            "installing new virtual IP 10.212.134.10",
+            "installing DNS server 192.168.179.1 via resolvconf",
+            "installing DNS server fd00:179::1 to /run/fgipsec/resolv.conf",
+            "installing DNS server 192.168.179.1 via resolvconf",
+            "installing DNS server nonsense via resolvconf",
+            "adding DNS server failed",
+        ]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+        assert_eq!(
+            installed_dns(&lines),
+            [
+                "192.168.179.1".parse::<IpAddr>().unwrap(),
+                "fd00:179::1".parse().unwrap()
+            ]
+        );
+        assert!(installed_dns(&[]).is_empty());
     }
 
     #[test]

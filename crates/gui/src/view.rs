@@ -5,9 +5,7 @@
 use crate::diag::{Diag, Fix};
 use crate::form::{self, DraftOwner, Drafts, Field, Look, WIDE};
 use crate::net::Transport;
-use crate::net::{
-    DhGroup, DnsName, Encryption, Hash, Ipv4Net, Keepalive, Kem, LoginTimeout, Mtu, Proposal,
-};
+use crate::net::{DhGroup, DnsName, Encryption, Hash, Keepalive, Kem, LoginTimeout, Mtu, Proposal};
 use crate::theme::{self, BannerKind, PillKind, Tone, icon};
 use crate::*;
 use eframe::egui::{self, Align, Color32, Layout, Margin, RichText, Sense, Stroke, Ui, vec2};
@@ -2046,7 +2044,9 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
     let net_marked = (!tcp && has(drafts, &[Field::IfName]))
         || (p.network.dns_mode == DnsMode::Custom
             && has(drafts, &[Field::DnsServers, Field::DnsDomains]))
-        || (custom && (p.network.custom_routes.is_empty() || has(drafts, &[Field::CustomRoutes])));
+        || (custom
+            && ((p.network.custom_routes.is_empty() && p.network.custom_routes6.is_empty())
+                || has(drafts, &[Field::CustomRoutes])));
     theme::fold_card(
         ui,
         "Network",
@@ -2077,29 +2077,43 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
                     multiline: true,
                     width: Some(320.0),
                     monospace: true,
-                    ..Look::hint("10.0.0.0/8\n192.168.10.0/24")
+                    ..Look::hint("10.0.0.0/8\n192.168.10.0/24\nfd00:10::/64")
                 };
+                // one list on screen, one per family in the profile
+                let mut both = (
+                    std::mem::take(&mut p.network.custom_routes),
+                    std::mem::take(&mut p.network.custom_routes6),
+                );
                 form::text_field(
                     ui,
                     drafts,
                     key(Field::CustomRoutes),
-                    &mut p.network.custom_routes,
+                    &mut both,
                     look,
-                    |v| {
-                        v.iter()
+                    |(v4, v6)| {
+                        v4.iter()
                             .map(ToString::to_string)
+                            .chain(v6.iter().map(ToString::to_string))
                             .collect::<Vec<_>>()
                             .join("\n")
                     },
-                    Ipv4Net::parse_list,
+                    crate::net::parse_networks,
                 );
-                // the text's own error first, else "enter at least one", in the one slot
-                let empty = p
-                    .network
-                    .custom_routes
-                    .is_empty()
-                    .then_some(config::NO_ROUTES);
-                form::warning_slot(ui, drafts.error(&key(Field::CustomRoutes)).or(empty));
+                (p.network.custom_routes, p.network.custom_routes6) = both;
+                // the text's own error first, else "enter at least one", else a list that can't work as it is, in
+                // the one slot
+                let empty = (p.network.custom_routes.is_empty()
+                    && p.network.custom_routes6.is_empty())
+                .then_some(config::NO_ROUTES);
+                let no_ipv6 = (!p.network.custom_routes6.is_empty() && !p.network.ipv6)
+                    .then_some(config::ROUTES_NEED_IPV6);
+                form::warning_slot(
+                    ui,
+                    drafts
+                        .error(&key(Field::CustomRoutes))
+                        .or(empty)
+                        .or(no_ipv6),
+                );
             }
             ui.label(theme::caption(ui, "DNS"));
             ui.horizontal_wrapped(|ui| {

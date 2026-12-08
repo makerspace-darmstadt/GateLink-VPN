@@ -66,6 +66,10 @@ impl Ipv4Net {
     pub fn contains(&self, other: &Ipv4Net) -> bool {
         self.0.contains(&other.0)
     }
+    /// `addr` alone, as a /32.
+    pub fn host(addr: Ipv4Addr) -> Self {
+        Self(ipnet::Ipv4Net::from(addr))
+    }
 
     /// Networks separated by commas, spaces or line breaks. An error names its line (1-based).
     pub fn parse_list(text: &str) -> Result<Vec<Ipv4Net>, String> {
@@ -111,6 +115,34 @@ impl Ipv6Net {
     pub fn prefix(&self) -> u8 {
         self.0.prefix_len()
     }
+    /// Whether every address of `other` is in this network.
+    pub fn contains(&self, other: &Ipv6Net) -> bool {
+        self.0.contains(&other.0)
+    }
+    /// `addr` alone, as a /128.
+    pub fn host(addr: Ipv6Addr) -> Self {
+        Self(ipnet::Ipv6Net::from(addr))
+    }
+}
+
+/// IPv4 and IPv6 networks in one list, separated by commas, spaces or line breaks; each family in the order
+/// written. An error names its line (1-based).
+pub fn parse_networks(text: &str) -> Result<(Vec<Ipv4Net>, Vec<Ipv6Net>), String> {
+    let (mut v4, mut v6) = (Vec::new(), Vec::new());
+    for (i, line) in text.lines().enumerate() {
+        let at = |e: String| format!("Line {}: {e}", i + 1);
+        for item in line
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|r| !r.is_empty())
+        {
+            if item.contains(':') {
+                v6.push(item.parse().map_err(at)?);
+            } else {
+                v4.push(item.parse().map_err(at)?);
+            }
+        }
+    }
+    Ok((v4, v6))
 }
 
 impl FromStr for Ipv6Net {
@@ -1146,6 +1178,43 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_list_of_networks_holds_both_families() {
+        let (v4, v6) = parse_networks("10.0.0.0/8, fd00:10::/64\n::/0 192.168.1.1").unwrap();
+        let s = |v: Vec<String>| v.join(" ");
+        assert_eq!(
+            s(v4.iter().map(ToString::to_string).collect()),
+            "10.0.0.0/8 192.168.1.1/32"
+        );
+        assert_eq!(
+            s(v6.iter().map(ToString::to_string).collect()),
+            "fd00:10::/64 ::/0"
+        );
+        assert_eq!(parse_networks(" \n").unwrap(), (vec![], vec![]));
+        let e = parse_networks("10.0.0.0/8\nfd00:10::1/64").unwrap_err();
+        assert!(
+            e.starts_with("Line 2: ") && e.contains("fd00:10::/64"),
+            "{e}"
+        );
+        assert!(
+            parse_networks("nonsense")
+                .unwrap_err()
+                .contains("10.0.0.0/8")
+        );
+    }
+
+    #[test]
+    fn a_host_is_a_network_of_one_address() {
+        let h = Ipv4Net::host("10.1.2.3".parse().unwrap());
+        assert_eq!(h.to_string(), "10.1.2.3/32");
+        assert!("10.0.0.0/8".parse::<Ipv4Net>().unwrap().contains(&h));
+        let h6 = Ipv6Net::host("fd00:179::53".parse().unwrap());
+        assert_eq!(h6.to_string(), "fd00:179::53/128");
+        assert!("fd00:179::/64".parse::<Ipv6Net>().unwrap().contains(&h6));
+        assert!(!"fd00:178::/64".parse::<Ipv6Net>().unwrap().contains(&h6));
+        assert!(Ipv6Net::HALVES.iter().any(|n| n.contains(&h6)));
     }
 
     #[test]

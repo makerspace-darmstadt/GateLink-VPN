@@ -12,7 +12,7 @@ use crate::net::{
     CertName, ClientUid, Description, DhGroup, Encryption, FilePath, Hash, Host, IfName, Ipv4Net,
     Keepalive, Kem, LocalId, LoginTimeout, Mtu, Port, ProfileName, Proposal, Username,
 };
-use crate::net::{DnsName, PpkId, Transport};
+use crate::net::{DnsName, Ipv6Net, PpkId, Transport};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
@@ -32,6 +32,8 @@ pub const NO_P1_PROPOSAL: &str = "Select at least one Phase 1 proposal.";
 pub const NO_DH_GROUP: &str = "Select at least one DH group.";
 pub const NO_P2_PROPOSAL: &str = "Select at least one Phase 2 proposal.";
 pub const NO_ROUTES: &str = "Enter at least one network, or choose another routing option.";
+pub const ROUTES_NEED_IPV6: &str =
+    "The IPv6 networks are not routed while IPv6 is turned off below.";
 pub const CERT_NEEDS_USER: &str = "A gateway that proves itself with a certificate needs a sign-in: turn on Single Sign On or username and password, or switch the gateway to a pre-shared key.";
 pub const TCP_PORT_500: &str = "The TCP port can't be 500: that port is for IKE over UDP.";
 pub const TOO_MANY_BACKUPS: &str = "At most 4 backup gateways.";
@@ -150,7 +152,7 @@ pub enum RouteMode {
     Gateway,
     /// Force everything through the VPN
     Full,
-    /// Only the networks listed in `custom_routes`
+    /// Only the networks listed in `custom_routes` and `custom_routes6`
     Custom,
 }
 
@@ -408,6 +410,9 @@ pub struct Esp {
 pub struct Network {
     pub route_mode: RouteMode,
     pub custom_routes: Vec<Ipv4Net>,
+    /// the IPv6 networks of the same list; routed when the gateway assigned an IPv6 address
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_routes6: Vec<Ipv6Net>,
     pub block_ipv6: bool,
     /// take an IPv6 address and IPv6 networks from the gateway when it offers them
     pub ipv6: bool,
@@ -464,6 +469,7 @@ struct NetworkFile {
     route_mode: RouteMode,
     #[serde(deserialize_with = "routes_compat")]
     custom_routes: Vec<Ipv4Net>,
+    custom_routes6: Vec<Ipv6Net>,
     block_ipv6: bool,
     ipv6: bool,
     dns_mode: Option<DnsMode>,
@@ -483,6 +489,7 @@ impl Default for NetworkFile {
         Self {
             route_mode: d.route_mode,
             custom_routes: d.custom_routes,
+            custom_routes6: d.custom_routes6,
             block_ipv6: d.block_ipv6,
             ipv6: d.ipv6,
             dns_mode: None,
@@ -507,6 +514,7 @@ impl From<NetworkFile> for Network {
         Network {
             route_mode: f.route_mode,
             custom_routes: f.custom_routes,
+            custom_routes6: f.custom_routes6,
             block_ipv6: f.block_ipv6,
             ipv6: f.ipv6,
             dns_mode,
@@ -622,6 +630,7 @@ impl Default for Network {
         Self {
             route_mode: RouteMode::Gateway,
             custom_routes: Vec::new(),
+            custom_routes6: Vec::new(),
             block_ipv6: true,
             ipv6: true,
             dns_mode: DnsMode::Gateway,
@@ -765,7 +774,10 @@ impl FortiGate {
         if self.esp.proposals.is_empty() {
             v.push(NO_P2_PROPOSAL);
         }
-        if self.network.route_mode == RouteMode::Custom && self.network.custom_routes.is_empty() {
+        if self.network.route_mode == RouteMode::Custom
+            && self.network.custom_routes.is_empty()
+            && self.network.custom_routes6.is_empty()
+        {
             v.push(NO_ROUTES);
         }
         if self.ppk.enabled && self.ppk.id.is_none() {

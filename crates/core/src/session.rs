@@ -193,15 +193,19 @@ pub fn build_request(
     let routes = match p.network.route_mode {
         RouteMode::Gateway => Routes::Gateway,
         RouteMode::Full => Routes::Full,
-        RouteMode::Custom => Routes::Custom(
-            Vec1::try_from_vec(p.network.custom_routes.clone()).map_err(|_| {
-                missing(
+        RouteMode::Custom => {
+            if p.network.custom_routes.is_empty() && p.network.custom_routes6.is_empty() {
+                return Err(missing(
                     "a network to route",
                     "routing is set to only listed networks, and the list is empty",
                     "enter one under Advanced → Network, or choose another routing option",
-                )
-            })?,
-        ),
+                ));
+            }
+            Routes::Custom {
+                v4: p.network.custom_routes.clone(),
+                v6: p.network.custom_routes6.clone(),
+            }
+        }
     };
     Ok(BackendRequest {
         gateway: p.gateway.clone().ok_or_else(|| {
@@ -672,7 +676,6 @@ pub fn stdout_event(line: String) -> Event {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vec1::vec1;
 
     fn profile() -> (Config, Profile) {
         let cfg = Config::default();
@@ -1220,7 +1223,22 @@ mod tests {
             build_request(&cfg, &p.psk, p.fortigate().unwrap(), ClientAuth::PskOnly)
                 .unwrap()
                 .routes,
-            Routes::Custom(vec1!["10.0.0.0/8".parse().unwrap()])
+            Routes::Custom {
+                v4: vec!["10.0.0.0/8".parse().unwrap()],
+                v6: vec![]
+            }
+        );
+        // IPv6 networks alone are a list too
+        p.fg().network.custom_routes.clear();
+        p.fg().network.custom_routes6 = vec!["fd00:10::/64".parse().unwrap()];
+        assert_eq!(
+            build_request(&cfg, &p.psk, p.fortigate().unwrap(), ClientAuth::PskOnly)
+                .unwrap()
+                .routes,
+            Routes::Custom {
+                v4: vec![],
+                v6: vec!["fd00:10::/64".parse().unwrap()]
+            }
         );
     }
 

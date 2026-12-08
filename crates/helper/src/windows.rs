@@ -54,6 +54,7 @@ fn tunnel_session(r: &BackendRequest, engine: &mut StrongswanEngine) -> Result<(
         ifname,
         mtu: r.mtu,
         routes: r.routes.overrides(),
+        routes6: r.routes.overrides6(),
         block_ipv6: r.block_ipv6,
         set_dns: r.set_dns,
         dns_servers: r.dns_servers.clone(),

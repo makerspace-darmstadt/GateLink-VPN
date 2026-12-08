@@ -2,10 +2,11 @@
 //! One VPN session with the engine running: connect, set up the tunnel, wait, tear down. Also the helper's output:
 //! status events and log lines on stdout.
 
-use fgipsec_core::engine::{Engine, TunnelDevice, TunnelOpts};
-use fgipsec_core::net::Ipv4Net;
+use fgipsec_core::engine::{Engine, Established, TunnelDevice, TunnelOpts};
+use fgipsec_core::net::{Ipv4Net, Ipv6Net};
 use fgipsec_core::protocol::BackendEvent;
 use std::io::Write;
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -36,6 +37,90 @@ fn nets<T: ToString>(v: &[T]) -> String {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The warnings for a routing choice of the profile (`o.routes`, `o.routes6`) that sends more into the tunnel than the
+/// gateway's Phase 2 selectors carry: such traffic gets a route and no answer. Nothing to say when the gateway's own
+/// routes are used. What the gateway's firewall policy lets through can't be seen from here.
+pub fn override_warnings(est: &Established, o: &TunnelOpts) -> Vec<String> {
+    let mut w = Vec::new();
+    let mut check = |what: &str, all: bool, uncovered: Vec<String>, ts: String| {
+        if all && !uncovered.is_empty() {
+            w.push(format!(
+                "WARNING: all {what}traffic is routed through the VPN, but the gateway's Phase 2 selector carries \
+                 only [{ts}]: everything else gets no answer"
+            ));
+        } else if !uncovered.is_empty() {
+            w.push(format!(
+                "WARNING: the gateway's Phase 2 selector [{ts}] doesn't cover the profile's network(s) [{}]: \
+                 their traffic is routed through the VPN and gets no answer",
+                uncovered.join(", ")
+            ));
+        }
+    };
+    // as the tunnel devices read a list: 0.0.0.0/0 or ::/0 anywhere in it is all traffic of that family
+    if let Some(routes) = &o.routes {
+        let uncovered = routes
+            .iter()
+            .filter(|n| !est.remote_ts.iter().any(|ts| ts.contains(n)))
+            .map(ToString::to_string)
+            .collect();
+        let all = routes.iter().any(|n| n.prefix() == 0);
+        check("", all, uncovered, nets(&est.remote_ts));
+    }
+    if let (Some(routes), Some(_)) = (&o.routes6, est.v6.vip) {
+        let uncovered = routes
+            .iter()
+            .filter(|n| !est.v6.remote_ts.iter().any(|ts| ts.contains(n)))
+            .map(ToString::to_string)
+            .collect();
+        let all = routes.iter().any(|n| n.prefix() == 0);
+        check("IPv6 ", all, uncovered, nets(&est.v6.remote_ts));
+    }
+    // a list's IPv6 networks without an IPv6 address; "all traffic" has the IPv6 block for that
+    let listed6 = |r: &Vec<Ipv6Net>| !r.is_empty() && r.iter().all(|n| n.prefix() != 0);
+    if est.v6.vip.is_none() && o.routes6.as_ref().is_some_and(listed6) {
+        w.push(
+            "WARNING: the profile lists IPv6 networks, but there is no IPv6 address from the gateway (or IPv6 is \
+             turned off in the profile): they are not routed through the VPN"
+                .into(),
+        );
+    }
+    w
+}
+
+/// The warnings for DNS servers in use (`est.dns`: the profile's, else the gateway's) that the routes through the
+/// tunnel leave out. A server of the gateway inside a traffic selector has a route of its own by now
+/// (`Established::dns_hosts`), so one that is left is outside the selectors too.
+pub fn dns_warnings(
+    est: &Established,
+    o: &TunnelOpts,
+    routes: &[Ipv4Net],
+    routes6: &[Ipv6Net],
+) -> Vec<String> {
+    if !o.set_dns {
+        return vec![];
+    }
+    let own = !o.dns_servers.is_empty();
+    est.dns
+        .iter()
+        .filter(|ip| match ip {
+            IpAddr::V4(a) => !routes.iter().any(|n| n.contains(&Ipv4Net::host(*a))),
+            IpAddr::V6(a) => !routes6.iter().any(|n| n.contains(&Ipv6Net::host(*a))),
+        })
+        .map(|ip| {
+            if own {
+                format!(
+                    "WARNING: the profile's DNS server {ip} is outside the networks routed through the VPN"
+                )
+            } else {
+                format!(
+                    "WARNING: the gateway's DNS server {ip} is outside what its Phase 2 selector carries: it can't \
+                     be reached through the VPN, and names only it knows won't resolve"
+                )
+            }
+        })
+        .collect()
 }
 
 /// Run the session on `engine` and `tun` until it ends, then tear both down. `tun` exists already: where the system
@@ -120,6 +205,19 @@ fn up_and_wait(
             }
         ));
     }
+    override_warnings(&est, opts).into_iter().for_each(blog);
+    let (hosts, hosts6) = est.dns_hosts(opts);
+    if !hosts.is_empty() || !hosts6.is_empty() {
+        blog(format!(
+            "the gateway's DNS server(s) outside the routed networks get their own route through the VPN: [{}]",
+            hosts
+                .iter()
+                .map(|h| h.addr().to_string())
+                .chain(hosts6.iter().map(|h| h.addr().to_string()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     status(BackendEvent::Established {
         ip: est.vip,
         ip6: est.v6.vip,
@@ -172,6 +270,9 @@ fn up_and_wait(
         }
     };
     tun.configure(&est, opts, &bdbg)?;
+    dns_warnings(&est, opts, tun.routes(), tun.routes6())
+        .into_iter()
+        .for_each(blog);
     status(BackendEvent::TunnelUp {
         ifname: opts.ifname.clone(),
         ip: est.vip,
@@ -218,7 +319,6 @@ fn up_and_wait(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgipsec_core::engine::Established;
     use std::cell::RefCell;
     use std::net::Ipv4Addr;
     use std::rc::Rc;
@@ -311,6 +411,7 @@ mod tests {
             ifname: "fgipsec0".parse().unwrap(),
             mtu: fgipsec_core::net::Mtu::try_from(1400).unwrap(),
             routes: None,
+            routes6: None,
             block_ipv6: true,
             set_dns: true,
             dns_domains: vec![],
@@ -366,6 +467,145 @@ mod tests {
         };
         run(&mut engine, &mut tun, &o, &|| Ok(())).unwrap();
         seen.take()
+    }
+
+    fn est(ts: &[&str], vip6: bool, ts6: &[&str]) -> Established {
+        Established {
+            gateway: Ipv4Addr::new(198, 51, 100, 7).into(),
+            vip: Ipv4Addr::new(10, 98, 0, 2),
+            remote_ts: ts.iter().map(|t| t.parse().unwrap()).collect(),
+            split_include: vec![],
+            dns: vec![],
+            dns_domains: vec![],
+            v6: fgipsec_core::engine::Established6 {
+                vip: vip6.then(|| "fd00:134::10".parse().unwrap()),
+                remote_ts: ts6.iter().map(|t| t.parse().unwrap()).collect(),
+                split_include: vec![],
+            },
+        }
+    }
+
+    /// The profile's choices as the helper gets them: the gateway's routes, all traffic, or a list.
+    fn chosen(routes: Option<&[&str]>, routes6: &[&str]) -> TunnelOpts {
+        let all = routes.is_some_and(|r| r.contains(&"0.0.0.0/0"));
+        TunnelOpts {
+            routes: routes.map(|r| r.iter().map(|n| n.parse().unwrap()).collect()),
+            routes6: routes.map(|_| {
+                let r6: &[&str] = if all { &["::/0"] } else { routes6 };
+                r6.iter().map(|n| n.parse().unwrap()).collect()
+            }),
+            ..opts()
+        }
+    }
+
+    fn warnings(e: &Established, routes: Option<&[&str]>) -> Vec<String> {
+        override_warnings(e, &chosen(routes, &[]))
+    }
+
+    #[test]
+    fn routes_of_the_profile_outside_the_selectors_are_warned_about() {
+        let narrow = est(&["10.0.0.0/8", "192.168.179.0/24"], false, &[]);
+        assert!(
+            warnings(&narrow, None).is_empty(),
+            "the gateway's own routes"
+        );
+        assert!(
+            warnings(&narrow, Some(&["10.1.0.0/16", "192.168.179.0/24"])).is_empty(),
+            "inside the selectors"
+        );
+        // 10.0.0.0/7 is only half covered
+        let w = warnings(
+            &narrow,
+            Some(&["10.1.0.0/16", "172.16.0.0/12", "10.0.0.0/7"]),
+        );
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].starts_with("WARNING: ")
+                && w[0]
+                    .contains("doesn't cover the profile's network(s) [172.16.0.0/12, 10.0.0.0/7]"),
+            "{w:?}"
+        );
+        assert!(!w[0].contains("  "), "{w:?}");
+
+        let w = warnings(&narrow, Some(&["0.0.0.0/0"]));
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].contains("all traffic") && w[0].contains("only [10.0.0.0/8, 192.168.179.0/24]"),
+            "{w:?}"
+        );
+        assert!(warnings(&est(&["0.0.0.0/0"], false, &[]), Some(&["0.0.0.0/0"])).is_empty());
+    }
+
+    #[test]
+    fn ipv6_routes_of_the_profile_are_checked_against_the_ipv6_selectors() {
+        let v6_narrow = est(&["0.0.0.0/0"], true, &["fd00:179::/64"]);
+        let w = warnings(&v6_narrow, Some(&["0.0.0.0/0"]));
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].contains("all IPv6 traffic") && w[0].contains("only [fd00:179::/64]"),
+            "{w:?}"
+        );
+        assert!(warnings(&est(&["0.0.0.0/0"], true, &["::/0"]), Some(&["0.0.0.0/0"])).is_empty());
+        // no IPv6 address: no IPv6 is routed
+        assert!(warnings(&est(&["0.0.0.0/0"], false, &[]), Some(&["0.0.0.0/0"])).is_empty());
+        // a list: its IPv6 networks count, and without any there is nothing to check
+        assert!(warnings(&v6_narrow, Some(&["10.0.0.0/8"])).is_empty());
+        let list = |r6: &[&str]| chosen(Some(&["10.0.0.0/8"]), r6);
+        assert!(override_warnings(&v6_narrow, &list(&["fd00:179::/80"])).is_empty());
+        let w = override_warnings(&v6_narrow, &list(&["fd00:179::/80", "fd00:200::/64"]));
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].contains(
+                "selector [fd00:179::/64] doesn't cover the profile's network(s) [fd00:200::/64]"
+            ),
+            "{w:?}"
+        );
+        // listed, but the gateway gave no IPv6 address
+        let w = override_warnings(&est(&["0.0.0.0/0"], false, &[]), &list(&["fd00:179::/80"]));
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("no IPv6 address"), "{w:?}");
+    }
+
+    #[test]
+    fn dns_servers_outside_the_routes_are_warned_about() {
+        let mut e = est(&["10.0.0.0/8"], true, &["fd00:179::/64"]);
+        e.dns = vec![
+            "10.1.0.53".parse().unwrap(),
+            "192.0.2.53".parse().unwrap(),
+            "fd00:179::53".parse().unwrap(),
+            "2001:db8::53".parse().unwrap(),
+        ];
+        let routes: Vec<Ipv4Net> = vec!["10.1.0.0/16".parse().unwrap()];
+        let routes6: Vec<Ipv6Net> = vec!["fd00:179::/64".parse().unwrap()];
+        let w = dns_warnings(&e, &opts(), &routes, &routes6);
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(
+            w[0].contains("the gateway's DNS server 192.0.2.53 ") && !w[0].contains("  "),
+            "{w:?}"
+        );
+        assert!(
+            w[1].contains("the gateway's DNS server 2001:db8::53 "),
+            "{w:?}"
+        );
+        // all traffic: the two halves cover every server
+        assert!(dns_warnings(&e, &opts(), &Ipv4Net::HALVES, &Ipv6Net::HALVES).is_empty());
+        // the profile's own servers
+        let own = TunnelOpts {
+            dns_servers: e.dns.clone(),
+            ..opts()
+        };
+        let w = dns_warnings(&e, &own, &routes, &[]);
+        assert_eq!(w.len(), 3, "{w:?}");
+        assert!(
+            w[0].contains("the profile's DNS server 192.0.2.53 is outside"),
+            "{w:?}"
+        );
+        // DNS left alone
+        let off = TunnelOpts {
+            set_dns: false,
+            ..opts()
+        };
+        assert!(dns_warnings(&e, &off, &[], &[]).is_empty());
     }
 
     #[test]

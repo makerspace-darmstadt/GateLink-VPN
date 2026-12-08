@@ -89,9 +89,13 @@ There are three presets, and every algorithm can also be set by hand.
 
 ### Routing and DNS
 
-You decide what goes through the tunnel: the networks the gateway announces, everything, or a list of your own.
+You decide what goes through the tunnel: the networks the gateway announces, everything, or a list of your own
+with IPv4 and IPv6 networks. The gateway still decides what it carries. When your choice asks for more than
+that, the log says which networks get no answer.
+
 DNS has the same three choices: the gateway's servers and domains, your own servers and domains, or the
-system's DNS left alone. With a split tunnel only the names of the VPN's domains are asked there.
+system's DNS left alone. With a split tunnel only the names of the VPN's domains are asked there. The
+gateway's DNS servers stay reachable when the routed networks leave them out: they get a route of their own.
 
 ### Connections
 

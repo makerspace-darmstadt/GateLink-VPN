@@ -197,8 +197,13 @@ pub enum Routes {
     Gateway,
     /// everything
     Full,
-    /// only these
-    Custom(Vec1<Ipv4Net>),
+    /// only these, each family by its own list: no IPv6 networks, no IPv6 through the tunnel. Both empty routes
+    /// nothing; the app refuses to send that.
+    Custom {
+        v4: Vec<Ipv4Net>,
+        #[serde(default)]
+        v6: Vec<Ipv6Net>,
+    },
 }
 
 impl Routes {
@@ -207,7 +212,16 @@ impl Routes {
         match self {
             Routes::Gateway => None,
             Routes::Full => Some(vec![Ipv4Net::ALL]),
-            Routes::Custom(v) => Some(v.to_vec()),
+            Routes::Custom { v4, .. } => Some(v4.clone()),
+        }
+    }
+
+    /// The same for IPv6, used when the gateway assigned an IPv6 address.
+    pub fn overrides6(&self) -> Option<Vec<Ipv6Net>> {
+        match self {
+            Routes::Gateway => None,
+            Routes::Full => Some(vec![Ipv6Net::ALL]),
+            Routes::Custom { v6, .. } => Some(v6.clone()),
         }
     }
 }
@@ -398,7 +412,10 @@ pub fn sample_request() -> BackendRequest {
         natt_keepalive: Keepalive::try_from(20).unwrap(),
         ifname: "fgipsec0".parse().unwrap(),
         mtu: Mtu::try_from(1400).unwrap(),
-        routes: Routes::Custom(vec1!["10.0.0.0/8".parse().unwrap()]),
+        routes: Routes::Custom {
+            v4: vec!["10.0.0.0/8".parse().unwrap()],
+            v6: vec!["fd00:10::/64".parse().unwrap()],
+        },
         block_ipv6: true,
         ipv6: true,
         set_dns: true,
@@ -414,7 +431,6 @@ pub fn sample_request() -> BackendRequest {
 mod tests {
     use super::*;
     use serde_json::json;
-    use vec1::vec1;
 
     #[test]
     fn tcp_on_port_500_is_refused() {
@@ -558,10 +574,29 @@ mod tests {
     fn routes_overrides() {
         assert_eq!(Routes::Gateway.overrides(), None);
         assert_eq!(Routes::Full.overrides(), Some(vec![Ipv4Net::ALL]));
+        assert_eq!(Routes::Gateway.overrides6(), None);
+        assert_eq!(Routes::Full.overrides6(), Some(vec![Ipv6Net::ALL]));
+        let custom = Routes::Custom {
+            v4: vec!["10.0.0.0/8".parse().unwrap()],
+            v6: vec!["fd00:10::/64".parse().unwrap()],
+        };
         assert_eq!(
-            Routes::Custom(vec1!["10.0.0.0/8".parse().unwrap()]).overrides(),
+            custom.overrides(),
             Some(vec!["10.0.0.0/8".parse().unwrap()])
         );
+        assert_eq!(
+            custom.overrides6(),
+            Some(vec!["fd00:10::/64".parse().unwrap()])
+        );
+        // all IPv4 in a list says nothing about IPv6
+        let all4 = Routes::Custom {
+            v4: vec![Ipv4Net::ALL],
+            v6: vec![],
+        };
+        assert_eq!(all4.overrides6(), Some(vec![]));
+        // a request without the IPv6 list is one with none
+        let r: Routes = serde_json::from_str(r#"{"Custom":{"v4":["10.0.0.0/8"]}}"#).unwrap();
+        assert_eq!(r.overrides6(), Some(vec![]));
     }
 
     #[test]
