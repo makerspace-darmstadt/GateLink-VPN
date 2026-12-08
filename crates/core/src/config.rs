@@ -39,6 +39,12 @@ pub const PPK_NEEDS_ID: &str =
     "The post-quantum pre-shared key needs its identity: the gateway finds the key by it.";
 pub const CERT_NEEDS_NAME: &str = "A gateway is an IP address, but a certificate names a host: enter the gateway's name instead, or use a pre-shared key.";
 
+pub const CLIENT_CERT_NEEDS_GATEWAY_CERT: &str = "A certificate sign-in needs a gateway that proves itself with a certificate too: choose Certificate under Gateway Authentication, or another sign-in.";
+/// Shown in the form, not among `problems`: like a missing password, a missing certificate stops a connect, not a
+/// save.
+pub const CLIENT_CERT_NEEDED: &str =
+    "Import your certificate, or choose its file and its private key file.";
+
 const RNG_FAILED: &str = "the system random number generator works";
 
 /// User authentication when SSO is disabled.
@@ -48,6 +54,8 @@ pub enum UserAuth {
     Eap,
     /// No user authentication: the client authenticates with the pre-shared key only
     None,
+    /// A certificate and its private key, and nothing else (FortiOS: `eap disable`, `peertype peer`)
+    Certificate,
 }
 
 /// How the gateway proves who it is.
@@ -350,6 +358,22 @@ pub struct Auth {
     #[serde(skip)]
     pub password: String,
     pub save_password: bool,
+    /// the certificate to sign in with (PEM or DER), with `UserAuth::Certificate`
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "empty_as_none"
+    )]
+    pub cert_file: Option<FilePath>,
+    /// its private key (PEM or DER, not encrypted): the file stays where it is and is read at every connect
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "empty_as_none"
+    )]
+    pub key_file: Option<FilePath>,
+    /// an imported certificate and its private key, as PEM text (`clientcert::import`): used instead of the two
+    /// files. Kept in the system's keychain, never in the profile file
+    #[serde(skip)]
+    pub imported_cert: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -562,6 +586,9 @@ impl Default for Auth {
             username: None,
             password: String::new(),
             save_password: false,
+            cert_file: None,
+            key_file: None,
+            imported_cert: String::new(),
         }
     }
 }
@@ -657,6 +684,7 @@ impl Profile {
         match &self.vpn {
             Vpn::FortiGate(f) if f.sso.enabled => "SSO",
             Vpn::FortiGate(f) if f.auth.mode == UserAuth::Eap => "username and password",
+            Vpn::FortiGate(f) if f.auth.mode == UserAuth::Certificate => "certificate",
             Vpn::FortiGate(_) => "pre-shared key only",
         }
     }
@@ -679,6 +707,12 @@ impl Profile {
 }
 
 impl FortiGate {
+    /// Whether a certificate sign-in has what it needs: an imported certificate, or both files.
+    pub fn has_client_cert(&self) -> bool {
+        !self.auth.imported_cert.is_empty()
+            || (self.auth.cert_file.is_some() && self.auth.key_file.is_some())
+    }
+
     /// Whether a pre-shared key is used: by the gateway, or by a client that signs in with nothing else.
     pub fn needs_psk(&self) -> bool {
         self.gateway_auth.method == GatewayAuthMethod::Psk
@@ -742,6 +776,12 @@ impl FortiGate {
         }
         if self.ike.transport == Transport::Tcp && self.ike.tcp_port.get() == 500 {
             v.push(TCP_PORT_500);
+        }
+        if !self.sso.enabled
+            && self.auth.mode == UserAuth::Certificate
+            && self.gateway_auth.method == GatewayAuthMethod::Psk
+        {
+            v.push(CLIENT_CERT_NEEDS_GATEWAY_CERT);
         }
         if self.gateway_auth.method == GatewayAuthMethod::Certificate {
             if !self.sso.enabled && self.auth.mode == UserAuth::None {
@@ -1778,7 +1818,9 @@ mod tests {
         let mut p = profile("Office");
         p.fg().gateway = Some("vpn.example.com".parse().unwrap());
         p.fg().sso.port = Port::new(10443).unwrap();
-        p.fg().auth.mode = UserAuth::None;
+        p.fg().auth.mode = UserAuth::Certificate;
+        p.fg().auth.cert_file = Some("/home/jane/vpn/jane.pem".parse().unwrap());
+        p.fg().auth.key_file = Some("/home/jane/vpn/jane.key".parse().unwrap());
         p.fg().ike.proposals = vec!["aes256-sha512".parse().unwrap()];
         p.fg().ike.dh_groups = vec![DhGroup::Ecp384, DhGroup::Ecp521];
         p.fg().esp.proposals = vec![

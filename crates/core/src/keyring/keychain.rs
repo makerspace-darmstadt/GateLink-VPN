@@ -70,7 +70,7 @@ impl SecretStore for KeychainStore {
     }
 
     fn delete_profile(&self, profile_id: &str) -> Result<(), String> {
-        [Kind::Psk, Kind::Password, Kind::Ppk]
+        Kind::ALL
             .into_iter()
             .try_for_each(|k| delete(&account(profile_id, k)))
     }

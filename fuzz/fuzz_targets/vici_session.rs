@@ -27,6 +27,7 @@ fn params() -> ConnParams {
         kems: vec![],
         esp_proposals: vec1::vec1!["aes128-sha1".parse().unwrap()],
         pfs: false,
+        ipv6: false,
         local_id: None,
         auth: ClientAuth::Eap {
             identity: EapIdentity::Uid("0123456789ABCDEF0123456789ABCDEF".parse().unwrap()),
@@ -63,7 +64,8 @@ fuzz_target!(|data: &[u8]| {
     let mut v = Vici::from_stream(client);
     let p = params();
     let _ = charon::check_plugins(&mut v, true);
-    let _ = charon::connect(&mut v, &p, &|_| {});
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let _ = charon::connect(&mut v, &p, &stop, &|_| {});
     let _ = charon::established(&mut v, &|_| {});
     let _ = v.register(EventName::IkeUpdown);
     for _ in 0..4 {

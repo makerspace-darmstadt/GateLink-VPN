@@ -15,6 +15,8 @@ data-encoding = "2"
 getrandom = "0.4"
 ipnet = "2.12"
 opener = { version = "0.9.0", features = ["reveal"] }
+p12-keystore = "0.4.2"
+pkcs8 = { version = "0.11.0", features = ["encryption", "3des", "sha1-insecure"] }
 # aws-lc-rs: rustls' default backend, and the one with the hybrid post-quantum key exchange (X25519MLKEM768),
 # which prefer-post-quantum offers first
 rustls = { version = "0.23.46", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12", "logging"] }

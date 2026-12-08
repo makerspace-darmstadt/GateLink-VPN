@@ -11,9 +11,13 @@ pub enum Kind {
     Password,
     /// the post-quantum pre-shared key
     Ppk,
+    /// an imported certificate to sign in with and its private key, as PEM text
+    ClientCert,
 }
 
 impl Kind {
+    pub const ALL: [Kind; 4] = [Kind::Psk, Kind::Password, Kind::Ppk, Kind::ClientCert];
+
     /// value of the `kind` item attribute
     #[cfg(any(
         test,
@@ -27,6 +31,7 @@ impl Kind {
             Kind::Psk => "psk",
             Kind::Password => "password",
             Kind::Ppk => "ppk",
+            Kind::ClientCert => "client-cert",
         }
     }
     fn name(self) -> &'static str {
@@ -34,6 +39,7 @@ impl Kind {
             Kind::Psk => "PSK",
             Kind::Password => "password",
             Kind::Ppk => "PPK",
+            Kind::ClientCert => "certificate",
         }
     }
 }
@@ -94,6 +100,7 @@ fn stored(p: &Profile, kind: Kind) -> &str {
         (Kind::Password, Vpn::FortiGate(f)) if f.auth.save_password => &f.auth.password,
         (Kind::Password, Vpn::FortiGate(_)) => "",
         (Kind::Ppk, Vpn::FortiGate(f)) => &f.ppk.secret,
+        (Kind::ClientCert, Vpn::FortiGate(f)) => &f.auth.imported_cert,
     }
 }
 
@@ -103,6 +110,7 @@ fn field_ref(p: &Profile, kind: Kind) -> Option<&String> {
         (Kind::Psk, _) => Some(&p.psk),
         (Kind::Password, Vpn::FortiGate(f)) => Some(&f.auth.password),
         (Kind::Ppk, Vpn::FortiGate(f)) => Some(&f.ppk.secret),
+        (Kind::ClientCert, Vpn::FortiGate(f)) => Some(&f.auth.imported_cert),
     }
 }
 
@@ -111,6 +119,7 @@ fn field(p: &mut Profile, kind: Kind) -> Option<&mut String> {
         (Kind::Psk, _) => Some(&mut p.psk),
         (Kind::Password, Vpn::FortiGate(f)) => Some(&mut f.auth.password),
         (Kind::Ppk, Vpn::FortiGate(f)) => Some(&mut f.ppk.secret),
+        (Kind::ClientCert, Vpn::FortiGate(f)) => Some(&mut f.auth.imported_cert),
     }
 }
 
@@ -119,7 +128,7 @@ pub fn plan(saved: &Config, cfg: &Config) -> Vec<Op> {
     let mut ops = Vec::new();
     for p in &cfg.profiles {
         let old = saved.profiles.iter().find(|o| o.id == p.id);
-        for kind in [Kind::Psk, Kind::Password, Kind::Ppk] {
+        for kind in Kind::ALL {
             let new = stored(p, kind);
             let changed = match old {
                 // a rename re-sets existing secrets so the label follows
@@ -222,7 +231,7 @@ pub fn apply(
     (next, errors)
 }
 
-/// Fill every profile's PSK, and its password if `save_password`, from the store. One message per failed read.
+/// Fill every profile's PSK, PPK and imported certificate, and its password if `save_password`, from the store. One message per failed read.
 pub fn fill(store: &dyn SecretStore, cfg: &mut Config) -> Vec<String> {
     cfg.profiles
         .iter_mut()
@@ -234,9 +243,9 @@ pub fn fill(store: &dyn SecretStore, cfg: &mut Config) -> Vec<String> {
 pub fn fill_profile(store: &dyn SecretStore, p: &mut Profile) -> Vec<String> {
     let mut errors = Vec::new();
     let kinds: &[Kind] = if p.fortigate().is_some_and(|f| f.auth.save_password) {
-        &[Kind::Psk, Kind::Ppk, Kind::Password]
+        &[Kind::Psk, Kind::Ppk, Kind::ClientCert, Kind::Password]
     } else {
-        &[Kind::Psk, Kind::Ppk]
+        &[Kind::Psk, Kind::Ppk, Kind::ClientCert]
     };
     for &kind in kinds {
         match store.get(&p.id, kind) {
@@ -697,7 +706,7 @@ mod tests {
         s.set(id, Kind::Password, "", "").unwrap();
         assert_eq!(s.get(id, Kind::Password).unwrap(), None, "empty deletes");
         s.delete_profile(id).unwrap();
-        for k in [Kind::Psk, Kind::Password, Kind::Ppk] {
+        for k in Kind::ALL {
             assert_eq!(s.get(id, k).unwrap(), None);
         }
         s.delete_profile(id).unwrap();

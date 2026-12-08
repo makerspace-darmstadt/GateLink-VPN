@@ -127,8 +127,8 @@ fn no_token() -> String {
     )
 }
 
-/// How FortiGate connection `p` authenticates: SSO -> (UID, SAML token), EAP login -> (username, password), else
-/// PSK only.
+/// How FortiGate connection `p` authenticates: SSO -> (UID, SAML token), EAP login -> (username, password),
+/// certificate -> the imported one, or the two files' contents read here as the user, else PSK only.
 pub fn client_auth(
     cfg: &Config,
     p: &FortiGate,
@@ -152,6 +152,23 @@ pub fn client_auth(
             Ok(ClientAuth::Eap { identity, secret })
         }
         (false, UserAuth::None) => Ok(ClientAuth::PskOnly),
+        (false, UserAuth::Certificate) => {
+            let none = || {
+                self::missing(
+                    "the certificate and its private key",
+                    "this connection signs in with a certificate",
+                    "import it under Sign-in, or choose both files there",
+                )
+            };
+            let (cert, key) = if p.auth.imported_cert.is_empty() {
+                let cert = p.auth.cert_file.as_ref().ok_or_else(none)?;
+                let key = p.auth.key_file.as_ref().ok_or_else(none)?;
+                crate::clientcert::load(cert.as_path(), key.as_path())?
+            } else {
+                crate::clientcert::from_imported(&p.auth.imported_cert)?
+            };
+            Ok(ClientAuth::Certificate { cert, key })
+        }
     }
 }
 
@@ -363,6 +380,14 @@ const MAX_CA_FILE: u64 = 1024 * 1024;
 /// certificates it may chain to. A CA file is read here, as the user, so the helper never opens a path it was given.
 fn gateway_auth(p: &FortiGate) -> Result<GatewayAuth, String> {
     if p.gateway_auth.method == GatewayAuthMethod::Psk {
+        if !p.sso.enabled && p.auth.mode == UserAuth::Certificate {
+            return Err(crate::diag(
+                "error",
+                "can't sign in with a certificate to a gateway that uses the pre-shared key",
+                config::CLIENT_CERT_NEEDS_GATEWAY_CERT,
+                "choose Certificate under Connection → Gateway Authentication, or another sign-in under Sign-in",
+            ));
+        }
         return Ok(GatewayAuth::Psk);
     }
     if !p.sso.enabled && p.auth.mode == UserAuth::None {
@@ -1065,6 +1090,57 @@ mod tests {
             client_auth(&cfg, p.fortigate().unwrap(), None).unwrap(),
             ClientAuth::PskOnly
         );
+    }
+
+    #[test]
+    fn a_certificate_sign_in_reads_the_two_files() {
+        let (cfg, mut p) = profile();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/client");
+        let file = |name: &str| Some(dir.join(name).to_str().unwrap().parse().unwrap());
+        p.fg().sso.enabled = false;
+        p.fg().gateway_auth.method = GatewayAuthMethod::Certificate;
+        p.fg().auth.mode = UserAuth::Certificate;
+        assert!(!p.fortigate().unwrap().has_client_cert());
+        p.fg().auth.cert_file = file("ec.pem");
+        assert!(
+            client_auth(&cfg, p.fortigate().unwrap(), None)
+                .unwrap_err()
+                .starts_with("error: can't connect without the certificate and its private key\n"),
+            "no key file"
+        );
+        p.fg().auth.key_file = file("ec.key");
+        assert_eq!(p.problems(), [] as [&str; 0]);
+        assert_eq!(p.sign_in(), "certificate");
+        assert!(!p.fortigate().unwrap().needs_psk());
+        let auth = client_auth(&cfg, p.fortigate().unwrap(), None).unwrap();
+        assert!(matches!(auth, ClientAuth::Certificate { .. }), "{auth:?}");
+        let r = build_request(&cfg, "", p.fortigate().unwrap(), auth).unwrap();
+        assert_eq!((r.check(), r.psk), (Ok(()), None));
+        // FortiOS has one authmethod for both sides
+        p.fg().gateway_auth.method = GatewayAuthMethod::Psk;
+        assert_eq!(p.problems(), [config::CLIENT_CERT_NEEDS_GATEWAY_CERT]);
+        let e = build_request(&cfg, "k", p.fortigate().unwrap(), ClientAuth::PskOnly).unwrap_err();
+        assert!(
+            e.starts_with("error: can't sign in with a certificate to a gateway that uses the pre-shared key\n"),
+            "{e}"
+        );
+        // with SSO on, the certificate settings don't count
+        p.fg().sso.enabled = true;
+        assert_eq!(p.problems(), [] as [&str; 0]);
+        // an imported certificate goes before the files
+        p.fg().sso.enabled = false;
+        p.fg().gateway_auth.method = GatewayAuthMethod::Certificate;
+        p.fg().auth.imported_cert =
+            crate::clientcert::import(&dir.join("rsa-legacy.p12"), None, Some("test")).unwrap();
+        let ClientAuth::Certificate { cert, .. } =
+            client_auth(&cfg, p.fortigate().unwrap(), None).unwrap()
+        else {
+            panic!("a certificate sign-in")
+        };
+        let (_, c) = x509_parser::parse_x509_certificate(cert.as_der()).unwrap();
+        assert_eq!(c.subject().to_string(), "CN=rsa test");
+        p.fg().auth.imported_cert = "not PEM".into();
+        assert!(client_auth(&cfg, p.fortigate().unwrap(), None).is_err());
     }
 
     #[test]

@@ -11,6 +11,14 @@ use std::sync::mpsc::{Receiver, channel};
 pub enum Pick {
     /// the CA certificate file of the connection with this id
     Ca(String),
+    /// the certificate the connection with this id signs in with
+    ClientCert(String),
+    /// that certificate's private key
+    ClientKey(String),
+    /// a certificate to import for the connection with this id: a .p12 file, or PEM or DER
+    ClientImport(String),
+    /// the private key that belongs to the certificate file just chosen for that connection
+    ClientImportKey(String, PathBuf),
     /// a connection file to import
     Import,
 }
@@ -21,6 +29,25 @@ impl Pick {
             Pick::Ca(_) => rfd::FileDialog::new()
                 .set_title("CA Certificate File")
                 .add_filter("Certificates (PEM)", &["pem", "crt", "cer"])
+                .add_filter("All files", &["*"]),
+            Pick::ClientCert(_) => rfd::FileDialog::new()
+                .set_title("Certificate File")
+                .add_filter("Certificates (PEM, DER)", &["pem", "crt", "cer", "der"])
+                .add_filter("All files", &["*"]),
+            Pick::ClientKey(_) => rfd::FileDialog::new()
+                .set_title("Private Key File")
+                .add_filter("Private keys (PEM, DER)", &["pem", "key", "der"])
+                .add_filter("All files", &["*"]),
+            Pick::ClientImport(_) => rfd::FileDialog::new()
+                .set_title("Import Certificate")
+                .add_filter(
+                    "Certificates (PKCS#12, PEM, DER)",
+                    &["p12", "pfx", "pem", "crt", "cer", "der"],
+                )
+                .add_filter("All files", &["*"]),
+            Pick::ClientImportKey(..) => rfd::FileDialog::new()
+                .set_title("The Certificate's Private Key")
+                .add_filter("Private keys (PEM, DER)", &["pem", "key", "der"])
                 .add_filter("All files", &["*"]),
             Pick::Import => rfd::FileDialog::new()
                 .set_title("Import Connection")

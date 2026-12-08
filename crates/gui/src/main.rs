@@ -118,6 +118,43 @@ impl State {
     }
 }
 
+/// A certificate import under way: which files, for which connection, and the passphrase being typed.
+pub(crate) struct CertImport {
+    id: String,
+    file: std::path::PathBuf,
+    key_file: Option<std::path::PathBuf>,
+    pub(crate) passphrase: String,
+    /// the passphrase tried last didn't fit
+    pub(crate) wrong: bool,
+}
+
+impl CertImport {
+    fn new(id: String, file: std::path::PathBuf, key_file: Option<std::path::PathBuf>) -> Self {
+        Self {
+            id,
+            file,
+            key_file,
+            passphrase: String::new(),
+            wrong: false,
+        }
+    }
+
+    /// The file the passphrase is for, by its name.
+    pub(crate) fn protected(&self) -> String {
+        let file = self.key_file.as_ref().unwrap_or(&self.file);
+        file.file_name().map_or_else(
+            || file.display().to_string(),
+            |n| n.to_string_lossy().into(),
+        )
+    }
+}
+
+impl Drop for CertImport {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.passphrase);
+    }
+}
+
 #[derive(Default, Clone)]
 struct TunnelInfo {
     username: String,
@@ -179,6 +216,11 @@ struct App {
     #[cfg(target_os = "macos")]
     uninstalled: Option<String>,
     share_error: Option<String>,
+    /// a certificate import that waits for its passphrase
+    cert_import: Option<CertImport>,
+    cert_import_error: Option<String>,
+    /// the file dialog to show next: an import that needs the key's file too
+    next_pick: Option<Pick>,
     confirm_delete: bool,
     stats: (u64, u64),
     stats_at: Option<Instant>,
@@ -294,6 +336,9 @@ impl App {
             #[cfg(target_os = "macos")]
             uninstalled: None,
             share_error: None,
+            cert_import: None,
+            cert_import_error: None,
+            next_pick: None,
             confirm_delete: false,
             stats: (0, 0),
             stats_at: None,
@@ -590,15 +635,50 @@ impl App {
         let Some(file) = file else {
             return;
         };
-        match pick {
-            Pick::Ca(id) => {
-                let chosen = file.to_string_lossy().parse::<net::FilePath>();
-                let profile = self.cfg.profiles.iter_mut().find(|p| p.id == id);
-                if let (Ok(path), Some(Vpn::FortiGate(f))) = (chosen, profile.map(|p| &mut p.vpn)) {
-                    f.gateway_auth.ca_file = Some(path);
+        let id = match &pick {
+            Pick::Import => return self.import_profile(&file),
+            Pick::ClientImport(id) => {
+                return self.import_cert(CertImport::new(id.clone(), file, None), None);
+            }
+            Pick::ClientImportKey(id, cert) => {
+                let job = CertImport::new(id.clone(), cert.clone(), Some(file));
+                return self.import_cert(job, None);
+            }
+            Pick::Ca(id) | Pick::ClientCert(id) | Pick::ClientKey(id) => id,
+        };
+        let chosen = file.to_string_lossy().parse::<net::FilePath>();
+        let profile = self.cfg.profiles.iter_mut().find(|p| &p.id == id);
+        if let (Ok(path), Some(Vpn::FortiGate(f))) = (chosen, profile.map(|p| &mut p.vpn)) {
+            match pick {
+                Pick::Ca(_) => f.gateway_auth.ca_file = Some(path),
+                Pick::ClientCert(_) => f.auth.cert_file = Some(path),
+                Pick::ClientKey(_) => f.auth.key_file = Some(path),
+                _ => {}
+            }
+        }
+    }
+
+    /// Read the certificate `job` names into its connection, with `passphrase` if one was asked for. What is
+    /// still needed is asked for next: the key's file, or the passphrase. Nothing is written until Save.
+    fn import_cert(&mut self, mut job: CertImport, passphrase: Option<&str>) {
+        use fgipsec_core::clientcert::{self, ImportError};
+        self.cert_import_error = None;
+        match clientcert::import(&job.file, job.key_file.as_deref(), passphrase) {
+            Ok(pem) => {
+                let profile = self.cfg.profiles.iter_mut().find(|p| p.id == job.id);
+                if let Some(Vpn::FortiGate(f)) = profile.map(|p| &mut p.vpn) {
+                    f.auth.imported_cert = pem;
                 }
             }
-            Pick::Import => self.import_profile(&file),
+            Err(ImportError::NeedsKey) => {
+                self.next_pick = Some(Pick::ClientImportKey(job.id.clone(), job.file.clone()));
+            }
+            Err(ImportError::NeedsPassphrase) => self.cert_import = Some(job),
+            Err(ImportError::WrongPassphrase) => {
+                job.wrong = true;
+                self.cert_import = Some(job);
+            }
+            Err(ImportError::Failed(e)) => self.cert_import_error = Some(e),
         }
     }
 
@@ -887,6 +967,9 @@ impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
         self.handle_events();
+        if let Some(pick) = self.next_pick.take() {
+            self.file_dialog.open(pick, root.ctx());
+        }
         if let Some((pick, file)) = self.file_dialog.answer() {
             self.picked(pick, file);
         }

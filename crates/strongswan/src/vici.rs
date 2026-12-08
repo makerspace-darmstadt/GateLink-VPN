@@ -29,18 +29,20 @@ pub enum Cmd {
     LoadConn,
     LoadShared,
     LoadCert,
+    LoadKey,
     Initiate,
     Terminate,
     ListSas,
 }
 
 impl Cmd {
-    const ALL: [Cmd; 8] = [
+    const ALL: [Cmd; 9] = [
         Cmd::Version,
         Cmd::Stats,
         Cmd::LoadConn,
         Cmd::LoadShared,
         Cmd::LoadCert,
+        Cmd::LoadKey,
         Cmd::Initiate,
         Cmd::Terminate,
         Cmd::ListSas,
@@ -52,6 +54,7 @@ impl Cmd {
             Cmd::LoadConn => "load-conn",
             Cmd::LoadShared => "load-shared",
             Cmd::LoadCert => "load-cert",
+            Cmd::LoadKey => "load-key",
             Cmd::Initiate => "initiate",
             Cmd::Terminate => "terminate",
             Cmd::ListSas => "list-sas",

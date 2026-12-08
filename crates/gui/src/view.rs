@@ -341,6 +341,7 @@ impl App {
     /// The open confirmation, if any: delete the selected connection, or regenerate the client UID.
     pub(crate) fn dialogs(&mut self, ctx: &egui::Context) {
         self.new_connection_dialog(ctx);
+        self.passphrase_dialog(ctx);
         if self.confirm_delete {
             let title = format!("Delete “{}”?", self.shown_name(self.cfg.selected));
             let body =
@@ -388,6 +389,53 @@ impl App {
             ) {
                 self.uninstall(yes);
             }
+        }
+    }
+
+    /// The passphrase of a certificate that is being imported. Asked for once: what is kept has none.
+    fn passphrase_dialog(&mut self, ctx: &egui::Context) {
+        let Some(job) = &mut self.cert_import else {
+            return;
+        };
+        let mut answer = None;
+        let id = egui::Id::unique("import-passphrase");
+        let modal = egui::Modal::new(egui::Id::unique("cert_import")).show(ctx, |ui| {
+            ui.set_max_width(400.0);
+            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.label(theme::title(ui, "Passphrase", 17.0));
+            let body = format!(
+                "{} is protected with a passphrase. It is asked for this once: the certificate and its key are \
+                 then kept in the system's keychain.",
+                job.protected()
+            );
+            ui.label(RichText::new(body).color(theme::tokens(ui).secondary));
+            let field = secret(ui, id, &mut job.passphrase, "Passphrase", 380.0);
+            if !field.has_focus() && !field.lost_focus() {
+                field.request_focus();
+            }
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if job.wrong {
+                let wrong = "That passphrase doesn't fit.";
+                ui.label(RichText::new(wrong).color(theme::tokens(ui).warning));
+            }
+            ui.add_space(6.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if theme::solid(ui, true, Tone::Primary, "", "Import").clicked() || enter {
+                    answer = Some(true);
+                }
+                if theme::button(ui, true, "", "Cancel").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        match answer.or(modal.should_close().then_some(false)) {
+            Some(true) => {
+                let job = self.cert_import.take().expect("checked above");
+                let passphrase = zeroize::Zeroizing::new(job.passphrase.clone());
+                self.import_cert(job, Some(passphrase.as_str()));
+            }
+            Some(false) => self.cert_import = None,
+            None => {}
         }
     }
 
@@ -670,7 +718,8 @@ impl App {
                 ui.memory_mut(|m| m.request_focus(target));
             }
         }
-        for e in [&self.save_error, &self.share_error].into_iter().flatten() {
+        let errors = [&self.save_error, &self.share_error, &self.cert_import_error];
+        for e in errors.into_iter().flatten() {
             theme::error_banner(ui, e, None, false);
         }
     }
@@ -1111,7 +1160,11 @@ impl App {
                 if choose_ca {
                     self.file_dialog.open(Pick::Ca(id.clone()), ui.ctx());
                 }
-                sign_in_card(ui, drafts, &owner, f, fix, scroll);
+                let mut choose = None;
+                sign_in_card(ui, drafts, &owner, f, fix, scroll, &mut choose);
+                if let Some(pick) = choose {
+                    self.file_dialog.open(pick(id.clone()), ui.ctx());
+                }
                 ui.horizontal(|ui| {
                     ui.add_space(2.0);
                     theme::eyebrow(ui, "Advanced");
@@ -1524,7 +1577,31 @@ fn connection_card(
     });
 }
 
-/// SSO, or username and password.
+const CERT_IMPORT_HELP: &str = "Read your certificate and its private key once, from a .p12 or .pfx file or from PEM or DER files, and keep them in the system's keychain. A passphrase is asked for. The files aren't needed afterwards.";
+const CLIENT_CERT_HELP: &str = "Your certificate, as a PEM or DER file. The FortiGate accepts it when it comes from the CA your administrator set there.";
+const CLIENT_KEY_HELP: &str = "The private key that belongs to the certificate, as a PEM or DER file without a passphrase. The file stays where it is and is read at every connect: keep it readable by you alone.";
+
+/// A file the connection reads: a button for the file dialog, and the path chosen so far. True when clicked.
+fn file_row(ui: &mut Ui, label: &str, help: &str, file: Option<&crate::net::FilePath>) -> bool {
+    ui.label(theme::caption(ui, label));
+    ui.horizontal(|ui| {
+        let clicked = ui.button("Choose…").on_hover_text(help).clicked();
+        match file {
+            Some(file) => {
+                let path = file.as_path().display().to_string();
+                ui.add(egui::Label::new(RichText::new(&path).monospace()).truncate())
+                    .on_hover_text(path);
+            }
+            None => {
+                ui.label(theme::weak(ui, "No file chosen"));
+            }
+        }
+        clicked
+    })
+    .inner
+}
+
+/// SSO, username and password, or a certificate.
 fn sign_in_card(
     ui: &mut Ui,
     drafts: &mut Drafts,
@@ -1532,6 +1609,8 @@ fn sign_in_card(
     p: &mut FortiGate,
     fix: Option<Fix>,
     scroll: bool,
+    // set when the user asks for the file dialog: which file it is for, given the connection's id
+    choose: &mut Option<fn(String) -> Pick>,
 ) {
     let key = |f: Field| (owner.clone(), f);
     theme::card(ui, |ui| {
@@ -1592,12 +1671,66 @@ fn sign_in_card(
                     UserAuth::Eap,
                     "Username and password (EAP)",
                 );
+                ui.radio_value(&mut p.auth.mode, UserAuth::Certificate, "Certificate")
+                    .on_hover_text(
+                        "You prove who you are with a certificate instead of a username and password. The gateway must prove itself with a certificate too.",
+                    );
                 ui.radio_value(
                     &mut p.auth.mode,
                     UserAuth::None,
                     "None (pre-shared key only)",
                 );
             });
+            if p.auth.mode == UserAuth::Certificate {
+                ui.add_space(4.0);
+                let imported = fgipsec_core::clientcert::describe(&p.auth.imported_cert);
+                let mut remove = false;
+                ui.horizontal(|ui| {
+                    if ui
+                        .button("Import…")
+                        .on_hover_text(CERT_IMPORT_HELP)
+                        .clicked()
+                    {
+                        *choose = Some(Pick::ClientImport);
+                    }
+                    match &imported {
+                        Some(whose) => {
+                            remove = ui
+                                .button("Remove")
+                                .on_hover_text("Taken out of the keychain when you click Save.")
+                                .clicked();
+                            ui.add(egui::Label::new(whose).truncate())
+                                .on_hover_text(format!("{whose}. Kept in the system's keychain."));
+                        }
+                        None => {
+                            ui.label(theme::weak(ui, "A .p12 or .pfx file, or PEM files"));
+                        }
+                    }
+                });
+                if remove {
+                    p.auth.imported_cert.clear();
+                }
+                if imported.is_none() {
+                    ui.add_space(4.0);
+                    ui.label(theme::weak(ui, "Or files that are read at every connect:"));
+                    let cert = p.auth.cert_file.as_ref();
+                    if file_row(ui, "Certificate File", CLIENT_CERT_HELP, cert) {
+                        *choose = Some(Pick::ClientCert);
+                    }
+                    ui.add_space(4.0);
+                    let key = p.auth.key_file.as_ref();
+                    if file_row(ui, "Private Key File", CLIENT_KEY_HELP, key) {
+                        *choose = Some(Pick::ClientKey);
+                    }
+                }
+                let psk_gateway = p.gateway_auth.method == GatewayAuthMethod::Psk;
+                form::warning_slot(
+                    ui,
+                    psk_gateway
+                        .then_some(config::CLIENT_CERT_NEEDS_GATEWAY_CERT)
+                        .or((!p.has_client_cert()).then_some(config::CLIENT_CERT_NEEDED)),
+                );
+            }
             if p.auth.mode == UserAuth::Eap {
                 ui.add_space(4.0);
                 let w = half(ui);

@@ -74,6 +74,86 @@ impl fmt::Debug for CertDer {
     }
 }
 
+/// What kind of private key a `PrivateKey` holds: what charon is told when it loads the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeyKind {
+    /// PKCS#1
+    Rsa,
+    /// SEC1
+    Ecdsa,
+    /// PKCS#8, which names the algorithm itself
+    Any,
+}
+
+/// The largest private key taken, DER: an RSA key of 16384 bits is about 9.5 kB.
+pub const MAX_KEY: usize = 16 * 1024;
+
+/// The private key of a client certificate, DER. In a request it's base64. `Debug` prints `<redacted>`, and it is
+/// wiped from memory when dropped.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "KeyWire", into = "KeyWire")]
+pub struct PrivateKey {
+    kind: KeyKind,
+    der: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct KeyWire {
+    kind: KeyKind,
+    der: String,
+}
+
+impl PrivateKey {
+    /// Refuses what can't be a key: not one DER SEQUENCE, or larger than `MAX_KEY`. charon does the real parsing.
+    pub fn new(kind: KeyKind, der: Vec<u8>) -> Result<Self, String> {
+        let key = Self { kind, der };
+        if key.der.first() != Some(&0x30) || key.der.len() > MAX_KEY {
+            return Err("Not a private key.".into());
+        }
+        Ok(key)
+    }
+
+    pub fn kind(&self) -> KeyKind {
+        self.kind
+    }
+
+    pub fn expose_der(&self) -> &[u8] {
+        &self.der
+    }
+}
+
+impl TryFrom<KeyWire> for PrivateKey {
+    type Error = String;
+    fn try_from(mut w: KeyWire) -> Result<Self, String> {
+        use zeroize::Zeroize;
+        let der = data_encoding::BASE64.decode(w.der.as_bytes());
+        w.der.zeroize();
+        Self::new(w.kind, der.map_err(|_| "Not base64.".to_string())?)
+    }
+}
+
+impl From<PrivateKey> for KeyWire {
+    fn from(k: PrivateKey) -> KeyWire {
+        KeyWire {
+            kind: k.kind,
+            der: data_encoding::BASE64.encode(&k.der),
+        }
+    }
+}
+
+impl fmt::Debug for PrivateKey {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+impl Drop for PrivateKey {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.der.zeroize();
+    }
+}
+
 /// The CA certificates a gateway certificate may chain to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TrustAnchors {
@@ -105,6 +185,9 @@ pub enum ClientAuth {
     },
     /// pre-shared key only, no user authentication
     PskOnly,
+    /// with this certificate and its private key, and nothing else (FortiOS: `eap disable`, `peertype peer`);
+    /// the gateway shows a certificate too
+    Certificate { cert: CertDer, key: PrivateKey },
 }
 
 /// Which networks go through the tunnel.
@@ -249,13 +332,22 @@ impl BackendRequest {
         }
     }
 
-    /// What the types alone can't rule out: a pre-shared key that's needed and missing.
+    /// What the types alone can't rule out: a pre-shared key that's needed and missing, and a client certificate
+    /// for a gateway that shows none (FortiOS has one `authmethod` for both sides).
     pub fn check(&self) -> Result<(), String> {
         if self.backup_gateways.len() > Host::MAX_BACKUPS {
             return Err("the request names too many backup gateways".into());
         }
         if self.needs_psk() && self.psk.is_none() {
             return Err("the request has no pre-shared key, and the connection needs one".into());
+        }
+        if matches!(self.auth, ClientAuth::Certificate { .. })
+            && self.gateway_auth == GatewayAuth::Psk
+        {
+            return Err(
+                "the request signs in with a certificate to a gateway that uses the pre-shared key"
+                    .into(),
+            );
         }
         if self.transport == Transport::Tcp && self.ike_port.get() == 500 {
             return Err("IKE over TCP can't use port 500".into());
@@ -410,6 +502,47 @@ mod tests {
         assert_eq!(r.check(), Ok(()), "certificate and EAP: no key");
         r.auth = ClientAuth::PskOnly;
         assert!(r.check().is_err(), "the client authenticates with it");
+    }
+
+    fn key() -> PrivateKey {
+        PrivateKey::new(KeyKind::Ecdsa, vec![0x30, 0x03, 0x02, 0x01, 0x2a]).unwrap()
+    }
+
+    #[test]
+    fn a_private_key_round_trips_and_stays_out_of_debug_output() {
+        let json = serde_json::to_string(&key()).unwrap();
+        assert_eq!(json, r#"{"kind":"Ecdsa","der":"MAMCASo="}"#);
+        assert_eq!(serde_json::from_str::<PrivateKey>(&json).unwrap(), key());
+        assert_eq!(format!("{:?}", key()), "<redacted>");
+        for bad in [
+            r#"{"kind":"Ecdsa","der":"not base64"}"#,
+            r#"{"kind":"Ecdsa","der":""}"#,
+            r#"{"kind":"Ecdsa","der":"AAAA"}"#,
+            r#"{"kind":"Dsa","der":"MAMCASo="}"#,
+        ] {
+            assert!(serde_json::from_str::<PrivateKey>(bad).is_err(), "{bad}");
+        }
+        assert!(PrivateKey::new(KeyKind::Any, vec![0x30; MAX_KEY + 1]).is_err());
+    }
+
+    #[test]
+    fn a_certificate_sign_in_needs_a_gateway_with_a_certificate() {
+        let pem = include_bytes!("../testdata/client/ec.der");
+        let mut r = request();
+        r.auth = ClientAuth::Certificate {
+            cert: CertDer::new(pem.to_vec()).unwrap(),
+            key: key(),
+        };
+        assert!(r.check().is_err(), "the gateway uses the pre-shared key");
+        r.gateway_auth = GatewayAuth::Certificate {
+            name: "CN=vpn.example.com".parse().unwrap(),
+            anchors: TrustAnchors::System,
+        };
+        r.psk = None;
+        assert_eq!(r.check(), Ok(()), "certificates on both sides: no key");
+        let back: BackendRequest =
+            serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+        assert_eq!(back, r);
     }
 
     #[test]

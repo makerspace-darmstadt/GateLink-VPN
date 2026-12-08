@@ -736,12 +736,15 @@ enum AuthMethod {
 }
 
 #[derive(Serialize)]
-struct AuthSection {
+struct AuthSection<'a> {
     auth: AuthMethod,
     #[serde(skip_serializing_if = "Option::is_none")]
     id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     eap_id: Option<String>,
+    /// the certificate to sign in with; its private key is loaded with `load-key`
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    certs: Vec<Der<'a>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -755,7 +758,7 @@ struct ChildSection {
 }
 
 #[derive(Serialize)]
-struct ConnSection {
+struct ConnSection<'a> {
     version: u8,
     remote_addrs: Vec<Host>,
     remote_port: Port,
@@ -774,23 +777,32 @@ struct ConnSection {
     /// fail when the gateway doesn't use the key
     #[serde(skip_serializing_if = "Option::is_none")]
     ppk_required: Option<bool>,
-    local: AuthSection,
-    remote: AuthSection,
+    local: AuthSection<'a>,
+    remote: AuthSection<'a>,
     children: BTreeMap<String, ChildSection>,
 }
 
 /// The `load-conn` message for `p`.
-pub fn conn_message(p: &ConnParams) -> BTreeMap<String, impl Serialize> {
+pub fn conn_message(p: &ConnParams) -> BTreeMap<String, impl Serialize + '_> {
     let local = match &p.auth {
         ClientAuth::Eap { identity, .. } => AuthSection {
             auth: AuthMethod::Eap,
             id: p.local_id.as_ref().map(ToString::to_string),
             eap_id: Some(identity.to_string()),
+            certs: vec![],
         },
         ClientAuth::PskOnly => AuthSection {
             auth: AuthMethod::Psk,
             id: p.local_id.as_ref().map(ToString::to_string),
             eap_id: None,
+            certs: vec![],
+        },
+        // without a local ID charon sends the certificate's subject, which is what FortiOS matches a peer by
+        ClientAuth::Certificate { cert, .. } => AuthSection {
+            auth: AuthMethod::Pubkey,
+            id: p.local_id.as_ref().map(ToString::to_string),
+            eap_id: None,
+            certs: vec![Der(cert.as_der())],
         },
     };
     let remote = match &p.gateway_auth {
@@ -798,6 +810,7 @@ pub fn conn_message(p: &ConnParams) -> BTreeMap<String, impl Serialize> {
             auth: AuthMethod::Psk,
             id: None,
             eap_id: None,
+            certs: vec![],
         },
         // FortiOS sends its certificate's subject as its identity; charon accepts the certificate only when it
         // chains to a loaded CA certificate and this is its subject
@@ -805,6 +818,7 @@ pub fn conn_message(p: &ConnParams) -> BTreeMap<String, impl Serialize> {
             auth: AuthMethod::Pubkey,
             id: Some(name.to_string()),
             eap_id: None,
+            certs: vec![],
         },
     };
     let pfs = p.pfs.then_some((&p.dh_groups, p.kems.as_slice()));
@@ -863,6 +877,38 @@ struct Der<'a>(&'a [u8]);
 impl Serialize for Der<'_> {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_bytes(self.0)
+    }
+}
+
+/// A private key for `load-key`.
+#[derive(Serialize)]
+struct Key<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    data: Der<'a>,
+}
+
+/// Load the private key of the certificate the connection signs in with.
+fn load_key(v: &mut Vici, key: &fgipsec_core::protocol::PrivateKey) -> Result<(), String> {
+    use fgipsec_core::protocol::KeyKind;
+    let key = Key {
+        kind: match key.kind() {
+            KeyKind::Rsa => "rsa",
+            KeyKind::Ecdsa => "ecdsa",
+            KeyKind::Any => "any",
+        },
+        data: Der(key.expose_der()),
+    };
+    let st: Status = v.request(Cmd::LoadKey, &key, Duration::from_secs(5), &mut |_, _| {})?;
+    if st.success {
+        Ok(())
+    } else {
+        Err(fgipsec_core::diag(
+            "error",
+            "the private key can't be used",
+            "strongSwan couldn't read it",
+            "choose an RSA or ECDSA key as an unencrypted PEM or DER file under Sign-in → Private Key File",
+        ))
     }
 }
 
@@ -955,7 +1001,7 @@ struct LogLine {
 
 /// Turn charon's log of a failed `initiate` into a message the user can act on (see `diag`).
 pub fn explain(log: &[String]) -> String {
-    explain_with(log, false)
+    explain_with(log, false, false)
 }
 
 const NO_ANSWER: &str = "no answer from the gateway";
@@ -971,7 +1017,7 @@ pub fn unreachable(error: &str) -> bool {
 
 /// `explain` for a connection that uses a post-quantum pre-shared key when `ppk`: the gateway names no reason when
 /// it refuses a login, so the key is one more thing that may be wrong.
-pub fn explain_with(log: &[String], ppk: bool) -> String {
+pub fn explain_with(log: &[String], ppk: bool, cert: bool) -> String {
     let has = |s: &str| log.iter().any(|l| l.contains(s));
     let (headline, note, help) = if has("initiate aborted") {
         (
@@ -984,6 +1030,22 @@ pub fn explain_with(log: &[String], ppk: bool) -> String {
             "the gateway doesn't use the post-quantum pre-shared key",
             "this connection requires the key, the FortiGate has none set for it",
             "set ppk on the FortiGate, or untick Advanced → Phase 1 → Require the gateway to use it",
+        )
+    } else if cert
+        && (has("AUTHENTICATION_FAILED")
+            || log
+                .iter()
+                .any(|l| l.contains("authentication of") && l.contains("failed")))
+    {
+        (
+            "the gateway refused the certificate",
+            if ppk {
+                "it doesn't accept the CA that issued the certificate or the certificate's name, or it rejected the \
+                 post-quantum pre-shared key or its identity"
+            } else {
+                "it doesn't accept the CA that issued the certificate, or the certificate's name"
+            },
+            "ask your administrator which certificate the FortiGate expects, and choose it under Sign-in",
         )
     } else if ppk && has("AUTHENTICATION_FAILED") && !has("EAP-MS-CHAPv2 failed") {
         (
@@ -1002,6 +1064,21 @@ pub fn explain_with(log: &[String], ppk: bool) -> String {
             "the gateway's certificate isn't trusted",
             "it doesn't chain to a CA certificate this connection trusts",
             "check Connection → CA Certificate File, or ask your administrator which CA issued it",
+        )
+    } else if has("no private key found") {
+        (
+            "the certificate can't be used to sign in",
+            "strongSwan has no private key that belongs to it",
+            "choose the certificate and the key that were made together under Sign-in",
+        )
+    } else if has("private key of type") && has("not supported") {
+        // RSA and ECDSA have an IKEv2 authentication method of their own; every other key signs with the method
+        // of RFC 7427, which the gateway must announce
+        (
+            "the gateway doesn't take a certificate of this kind",
+            "it didn't offer the sign-in method an ML-DSA or Ed25519 certificate needs",
+            "ask your administrator to turn on digital signature authentication on the FortiGate (phase 1: set \
+             digital-signature-auth enable), or sign in with an RSA or ECDSA certificate",
         )
     } else if has("but MAC mismatched") {
         // the gateway's AUTH payload: it signed with a key other than ours
@@ -1039,6 +1116,19 @@ pub fn explain_with(log: &[String], ppk: bool) -> String {
             "the gateway refused the requested networks",
             "it didn't accept the traffic selectors",
             "check Advanced → Network → Routing",
+        )
+    } else if has("parsed IKE_SA_INIT response")
+        && log.iter().any(|l| {
+            l.contains("retransmit") && l.contains("message ID") && !l.ends_with("message ID 0")
+        })
+    {
+        // FortiOS drops the sign-in without a word when it expects another kind
+        (
+            "the gateway stopped answering when the sign-in began",
+            "it answered the first message, then nothing came back: the FortiGate does this when it expects another \
+             kind of sign-in than this connection uses",
+            "check with your administrator whether the FortiGate wants a certificate, username and password, or \
+             SSO, and set Sign-in to match; if it matches, try TCP under Advanced → VPN Settings → Transport",
         )
     } else if has("giving up after") || has("retransmit") {
         (
@@ -1114,6 +1204,10 @@ pub fn connect(
         let st: Status = v.request(Cmd::LoadShared, s, Duration::from_secs(5), &mut |_, _| {})?;
         st.check("loading the secrets")?;
     }
+    if let ClientAuth::Certificate { key, .. } = &p.auth {
+        load_key(v, key)?;
+        log("signing in with the certificate".into());
+    }
     // what an earlier attempt's gateway pushed must not count for this one
     let _ = std::fs::remove_file(attrs_path());
     v.register(EventName::ControlLog)?;
@@ -1137,7 +1231,11 @@ pub fn connect(
         },
     )?;
     if !st.success {
-        return Err(explain_with(&lines, p.ppk.is_some()));
+        return Err(explain_with(
+            &lines,
+            p.ppk.is_some(),
+            matches!(p.auth, ClientAuth::Certificate { .. }),
+        ));
     }
     // an SA we can't use (no virtual IP, IPv6 gateway) must not stay up at the gateway
     let mut est = established(v, log).inspect_err(|_| terminate(v))?;
@@ -1438,6 +1536,80 @@ mod tests {
     }
 
     #[test]
+    fn a_certificate_sign_in_sends_the_certificate_and_loads_its_key() {
+        use fgipsec_core::protocol::{CertDer, KeyKind, PrivateKey};
+        let der = include_bytes!("../../core/testdata/client/ec.der");
+        let mut p = params();
+        p.gateway_auth = GatewayAuth::Certificate {
+            name: "CN=vpn.example.com".parse().unwrap(),
+            anchors: TrustAnchors::System,
+        };
+        p.psk = None;
+        p.auth = ClientAuth::Certificate {
+            cert: CertDer::new(der.to_vec()).unwrap(),
+            key: PrivateKey::new(KeyKind::Ecdsa, vec![0x30, 0x03, 0x02, 0x01, 0x2a]).unwrap(),
+        };
+        let bytes = serde_vici::to_vec(&conn_message(&p)).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(
+            text.contains("certs") && text.contains("alice test"),
+            "{text:?}"
+        );
+        assert!(!text.contains("psk") && !text.contains("eap"), "{text:?}");
+        assert!(
+            bytes.windows(der.len()).any(|w| w == der),
+            "the certificate goes out as one byte string"
+        );
+        let key = serde_vici::to_vec(&Key {
+            kind: "ecdsa",
+            data: Der(&[0x30, 0x03, 0x02, 0x01, 0x2a]),
+        })
+        .unwrap();
+        assert!(String::from_utf8_lossy(&key).contains("ecdsa"));
+        assert!(
+            key.ends_with(&[0, 5, 0x30, 0x03, 0x02, 0x01, 0x2a]),
+            "{key:?}"
+        );
+    }
+
+    #[test]
+    fn a_refused_certificate_and_a_silent_gateway_are_explained() {
+        let refused = ["received AUTHENTICATION_FAILED notify error".to_string()];
+        assert!(
+            explain_with(&refused, false, true).contains("the gateway refused the certificate")
+        );
+        assert!(explain_with(&refused, false, false).contains("the gateway refused the login"));
+        let e = explain_with(&refused, true, true);
+        assert!(
+            e.contains("refused the certificate") && e.contains("post-quantum"),
+            "{e}"
+        );
+        let e = explain(&["private key of type ML_DSA_65 not supported".into()]);
+        assert!(e.contains("digital-signature-auth enable"), "{e}");
+        let e = explain(&["no private key found for 'CN=alice'".into()]);
+        assert!(
+            e.contains("the certificate can't be used to sign in"),
+            "{e}"
+        );
+        let silent = [
+            "parsed IKE_SA_INIT response 0 [ SA KE No N(NATD_S_IP) N(NATD_D_IP) ]".to_string(),
+            "retransmit 1 of request with message ID 2".into(),
+        ];
+        let e = explain(&silent);
+        assert!(
+            e.contains("stopped answering when the sign-in began"),
+            "{e}"
+        );
+        assert!(!unreachable(&e), "its backups would do the same");
+        assert!(unreachable(&explain(&silent[1..])), "no answer at all");
+        let first = [
+            silent[0].clone(),
+            "retransmit 1 of request with message ID 0".into(),
+        ];
+        assert!(!explain(&first).contains("stopped answering"));
+    }
+
+    #[test]
     fn a_certificate_gateway_is_matched_by_its_subject_and_gets_no_psk() {
         use fgipsec_core::protocol::EapIdentity;
         let mut p = params();
@@ -1640,9 +1812,13 @@ mod tests {
     fn a_refused_login_names_the_ppk_when_one_is_used() {
         let log = ["received AUTHENTICATION_FAILED notify error".to_string()];
         assert!(!explain(&log).contains("post-quantum"));
-        let e = explain_with(&log, true);
+        let e = explain_with(&log, true, false);
         assert!(e.contains("PPK Identity under Advanced → Phase 1"), "{e}");
-        let e = explain_with(&["PPK required but peer does not support PPK".into()], true);
+        let e = explain_with(
+            &["PPK required but peer does not support PPK".into()],
+            true,
+            false,
+        );
         assert!(
             e.contains("the gateway doesn't use the post-quantum pre-shared key"),
             "{e}"
