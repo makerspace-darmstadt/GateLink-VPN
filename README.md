@@ -1,31 +1,114 @@
-# FG IPsec Client
+<p align="center">
+  <img src="crates/gui/assets/fgipsec-256.png" width="112" height="112" alt="FG IPsec Client icon">
+</p>
 
-A desktop VPN client for FortiGate IPsec dial-up gateways, for Linux, macOS and Windows. It signs you in
-through your organisation's single sign-on, protects the key exchange against future quantum computers, and
-does nothing else: no endpoint agent, no telemetry, no account.
+<h1 align="center">FG IPsec Client</h1>
 
+<p align="center">
+  An open-source desktop VPN client for FortiGate IPsec dial-up gateways.<br>
+  Linux, macOS and Windows. No endpoint agent, no telemetry, no account.
+</p>
+
+<p align="center">
+  <img alt="Linux, macOS, Windows" src="https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-native-2f7bf5?style=flat-square">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-b7410e?style=flat-square&logo=rust">
+  <img alt="Licence: GPL-3.0-or-later" src="https://img.shields.io/badge/licence-GPL--3.0--or--later-3a3a3a?style=flat-square">
+  <img alt="Status: early" src="https://img.shields.io/badge/status-early-d69e2e?style=flat-square">
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#what-you-need">Requirements</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#use">Use</a> ·
+  <a href="#what-it-does-not-do-yet">Limits</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#build-it-yourself">Build</a>
+</p>
+
+> [!NOTE]
 > **Status: early.** Version 0.3 is being tested by a small group. It works against FortiOS 8.0 in our lab, but
 > expect rough edges, and read [what is missing](#what-it-does-not-do-yet) first.
 
-FG IPsec Client is an independent open-source project. It is not made, endorsed or supported by Fortinet.
-FortiGate, FortiOS and FortiClient are trademarks of Fortinet, Inc.
+FG IPsec Client connects a desktop to a FortiGate over IPsec with IKEv2. You sign in the way your gateway is set
+up: through single sign-on in the browser, with a username and password, with a certificate, or with a
+pre-shared key. The key
+exchange can be post-quantum or classical, so the client also fits gateways that have not moved to ML-KEM. It is
+a VPN client and nothing more.
 
-## What it does
+It is an independent project, not made, endorsed or supported by Fortinet. FortiGate, FortiOS and FortiClient
+are trademarks of Fortinet, Inc.
 
-- **Single sign-on.** Opens your browser for the SAML login of your identity provider (tested with Keycloak)
-  and connects once you are signed in. Username and password, or a pre-shared key alone, work too.
-- **Post-quantum key exchange.** Combines a classical exchange with ML-KEM-768 or ML-KEM-1024 (RFC 9370), and
-  can add a post-quantum pre-shared key (RFC 8784). If the gateway doesn't offer what the connection asks
-  for, the connection fails; it is never quietly weakened.
-- **Modern defaults.** IKEv2 only, AES-256-GCM, and the gateway can prove its identity with a certificate
-  instead of a shared key.
-- **Works on restrictive networks.** IPsec over UDP, or over TCP on a port of your choice where UDP is blocked.
-- **You decide what goes through the tunnel.** Use the networks the gateway announces, send everything, or
-  list your own. The same for DNS: the gateway's servers and domains, your own, or none.
-- **Several connections and backup gateways.** Share a connection as a file; the receiver imports it and adds
+## Features
+
+### Sign-in
+
+| Method | What happens |
+|---|---|
+| Single sign-on (SAML) | Your browser opens the login page of your identity provider and the app connects once you are signed in. Tested with Keycloak. A second factor at the identity provider works, because it happens in the browser. |
+| Username and password | The classic sign-in over EAP, as FortiClient does it for IKEv2. The password can be kept in the system's keychain or asked for each time. |
+| Certificate | You prove who you are with a certificate and its private key instead of a password. Import it once from a `.p12`/`.pfx` or PEM file (a passphrase is asked for once) and it is kept in the system's keychain, or name two files that are read at every connect. RSA, ECDSA, Ed25519 and ML-DSA keys. The gateway has to show a certificate too. |
+| Pre-shared key only | No user sign-in; the shared key is all the gateway asks for. |
+
+With single sign-on you can also copy the login link instead of having the browser opened, and the app warns you
+when a connection signs in with a different account than last time.
+
+### Gateway identity
+
+The gateway proves who it is with a certificate or with a pre-shared key. A certificate is checked against the
+system's trust store, or against a CA file you pick, and has to carry the gateway's name. The pre-shared key is
+there for gateways set up that way; anyone who knows it can pose as the gateway, so the certificate is the
+better choice where you have one.
+
+### Encryption
+
+There are three presets, and every algorithm can also be set by hand.
+
+| Preset | What it offers |
+|---|---|
+| Quantum-safe (default) | AES-256-GCM, SHA-384, ECP-384 with ML-KEM-1024 or ML-KEM-768 |
+| CNSA 2.0 | The same with ML-KEM-1024 only |
+| Classical | AES-256-GCM or AES-256-CBC with ECP-384, no post-quantum key exchange |
+
+- The post-quantum presets combine a classical exchange with ML-KEM (RFC 9370). Classical is for gateways
+  without it, and the app says what you give up when you choose it.
+- By hand you can pick AES-128, 192 or 256 in CBC mode, AES-128 or 256 in GCM mode, SHA-1 to SHA-512, and the
+  DH groups 14, 19, 20 and 21, for phase 1 and phase 2 separately.
+- A post-quantum pre-shared key (RFC 8784) can be added to either kind of exchange, as optional or as required.
+- Perfect forward secrecy is on by default: every rekey does a fresh key exchange.
+- If the gateway doesn't offer what the connection asks for, the connection fails. It is never quietly weakened.
+
+### Networks that get in the way
+
+- IPsec over UDP with NAT traversal, or over a single TCP connection (RFC 9329) on a port of your choice where
+  UDP is blocked.
+- An IPv4 gateway can be reached from an IPv6-only network with NAT64. Sending everything through the VPN on
+  such a network is built on Linux and Windows but not yet tested there.
+- IPv6 inside the tunnel when the gateway offers it.
+- The IKE, NAT-T, TCP and sign-on ports can all be changed, as can the MTU and the keepalive interval.
+
+### Routing and DNS
+
+You decide what goes through the tunnel: the networks the gateway announces, everything, or a list of your own.
+DNS has the same three choices: the gateway's servers and domains, your own servers and domains, or the
+system's DNS left alone. With a split tunnel only the names of the VPN's domains are asked there.
+
+### Connections
+
+- Any number of connections, each with backup gateways that are tried in order when the first doesn't answer.
+- Duplicate a connection, or share it as a file. The file holds no secrets; the receiver imports it and adds
   their own credentials.
-- **Fits the desktop.** Tray icon, notifications, and secrets kept in the system's keychain (Secret Service,
-  macOS Keychain, Windows Credential Manager), never in a file.
+- Connections are plain TOML files in your settings folder, so they can also be written or deployed by hand.
+
+### On the desktop
+
+- A native window with a light and a dark look, a tray icon with Connect and Disconnect, and notifications when
+  a connection comes up or ends.
+- Passwords, keys and an imported certificate live in the system's keychain (Secret Service, macOS Keychain, Windows Credential
+  Manager), never in a file.
+- A status card with the connection's state and the bytes sent and received.
+- A log panel that shows what the app and the VPN engine are doing, with a verbose mode for troubleshooting.
+  Error messages say what to check.
 
 ## What you need
 
@@ -43,10 +126,11 @@ The gateway side is your administrator's part. The configuration of our lab gate
 
 Download the package for your system from the releases:
 
-- **Linux:** the `.deb` or `.rpm` for your processor, installed with your package manager.
-- **macOS:** open the `.dmg` and drag the app to Applications. On first start macOS asks you to allow its
-  background helper.
-- **Windows:** run the `.msi`.
+| System | Package |
+|---|---|
+| Linux | The `.deb` or `.rpm` for your processor, installed with your package manager. |
+| macOS | Open the `.dmg` and drag the app to Applications. On first start macOS asks you to allow its background helper. |
+| Windows | Run the `.msi`. |
 
 Each release comes with a `SHA256SUMS` file. The macOS app is signed and notarized, the Windows installer is
 signed.
@@ -54,31 +138,40 @@ signed.
 ## Use
 
 1. Start the app and choose **New Connection**, or **Import Connection…** if your administrator gave you a file.
-2. Enter the gateway's address and how it proves its identity (pre-shared key or certificate).
-3. Choose how you sign in: Single Sign On, or username and password.
+2. Enter the gateway's address and how it proves its identity (certificate or pre-shared key).
+3. Choose how you sign in: Single Sign On, username and password, a certificate, or the pre-shared key alone.
 4. **Connect.** With single sign-on your browser opens; the app continues when you are signed in.
 
-Encryption, transport, routing and DNS are under **Advanced**; the defaults fit a gateway set up for
-post-quantum key exchange. The log panel shows what the app and the VPN engine are doing, and error messages
-say what to check.
+Encryption, transport, routing and DNS are under **Advanced**. A new connection starts on the Quantum-safe
+preset; for a gateway without post-quantum key exchange, switch to Classical there.
 
 ## What it does not do (yet)
 
 - SSL VPN, IKEv1, or any FortiClient feature beyond the IPsec VPN (endpoint compliance, ZTNA, EMS).
 - One-time codes (FortiToken) as a second factor inside the VPN login. A second factor at your identity
-  provider works, because that happens in the browser.
+  provider works.
+- A certificate together with a username and password or single sign-on, and certificates whose key stays in
+  the system's certificate store or on a smart card: the key has to be in a file you can import.
 - Connecting automatically at login, or reconnecting on its own.
-- IPv6 inside the tunnel on Windows.
-- Post-quantum authentication: the key exchange is quantum-safe, the gateway's proof of identity is classical,
-  because FortiOS offers nothing else for dial-up yet.
+- Post-quantum authentication as something to rely on. The key exchange is quantum-safe; the proofs of identity
+  are usually classical. ML-DSA certificates work in our lab against FortiOS 8.0.3, which needs
+  `digital-signature-auth enable` on the gateway: signing in with an ML-DSA-65 certificate on Linux and macOS,
+  and a gateway that shows one on Linux. That is a few lab runs, not broad testing.
 
 ## How it works
 
-The app does not implement IPsec itself. Each package carries its own copy of
-[strongSwan](https://www.strongswan.org/), which does IKEv2 and the encryption, with a few additions of ours
-for what a FortiGate needs. The window you see runs without special rights; a small helper with system rights
-sets up the tunnel, routes and DNS, takes only checked requests from the app, and removes everything again
-when the connection ends or the app goes away.
+The app does not implement IPsec itself. It builds on existing, proven open-source components:
+[strongSwan](https://www.strongswan.org/) does IKEv2 and the encryption, [OpenSSL](https://www.openssl.org/)
+supplies the cryptography, and [Wintun](https://www.wintun.net/) is the tunnel device on Windows. Our own code
+is the part around them: the window, the sign-in, the helper, and a few additions to strongSwan for what a
+FortiGate needs (IPsec over TCP, and the routes and DNS settings the gateway hands out).
+
+- The window you see runs without special rights.
+- A small helper with system rights sets up the tunnel, routes and DNS. It takes only checked requests from the
+  app, runs no shell, and removes everything again when the connection ends or the app goes away.
+- On macOS and Windows the helper checks the signature of the app that talks to it.
+- The parsers that read outside input (connection files, the sign-on reply, the engine's messages,
+  certificates) have fuzz targets in [`fuzz/`](fuzz/).
 
 The design, the decisions behind it and what was tested where are in [`docs/design.md`](docs/design.md).
 
@@ -104,9 +197,7 @@ user name.
 
 ## Licence
 
-FG IPsec Client is free software under the [GNU General Public License, version 3 or later](LICENSE).
-
-It is derived from [Archway VPN](https://github.com/TeaDrinkingProgrammer/archway-vpn) by Stijn van Houwelingen and Wilco van Beijnum (MIT),
-and its packages include strongSwan, OpenSSL and other components under their own licences. The details are
-in [`NOTICE.md`](NOTICE.md) and [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt); the source of everything
-in a package is published with each release.
+FG IPsec Client is free software under the [GNU General Public License, version 3 or later](LICENSE). The packages include the open-source components named above and others, each under
+its own licence. The details are in [`NOTICE.md`](NOTICE.md) and
+[`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt); the source of everything in a package is published with
+each release.
