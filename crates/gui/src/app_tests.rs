@@ -1863,8 +1863,15 @@ fn editor_labels(app: &mut App) -> Vec<String> {
         .collect()
 }
 
+/// The test certificates of `fgipsec_core::clientcert`.
+fn client_file(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../core/testdata/client")
+        .join(name)
+}
+
 #[test]
-fn a_certificate_sign_in_asks_for_the_two_files() {
+fn a_certificate_sign_in_asks_for_its_files() {
     let _t = TempConfig::new();
     let mut app = app_with_connection(&MemoryStore::default());
     // plain text isn't among the labels: the buttons stand for the rows
@@ -1876,111 +1883,131 @@ fn a_certificate_sign_in_asks_for_the_two_files() {
     app.cfg.profiles[0].fg().sso.enabled = false;
     assert_eq!(buttons(&mut app, "Choose…"), 0);
     app.cfg.profiles[0].fg().auth.mode = UserAuth::Certificate;
-    assert_eq!(buttons(&mut app, "Choose…"), 2);
-    assert_eq!(buttons(&mut app, "Import…"), 1);
+    assert_eq!(buttons(&mut app, "Choose…"), 1, "the certificate's file");
+    assert_eq!(buttons(&mut app, "Import…"), 0, "nothing is imported");
     assert!(!app.cfg.profiles[0].fg().has_client_cert());
     let id = app.cfg.profiles[0].id.clone();
+    let path = |f: &Option<net::FilePath>| f.as_ref().map(|f| f.as_path().to_path_buf());
+    // no file, or one that can't be used: nothing changes
     app.picked(Pick::ClientCert(id.clone()), None);
-    app.picked(
-        Pick::ClientCert(id.clone()),
-        Some("/home/jane/jane.pem".into()),
+    app.picked(Pick::ClientCert(id.clone()), Some(client_file("other.key")));
+    assert!(
+        app.cert_choice_error
+            .as_deref()
+            .is_some_and(|e| e.contains("holds no certificate")),
+        "{:?}",
+        app.cert_choice_error
     );
-    app.picked(Pick::ClientKey(id), Some("/home/jane/jane.key".into()));
+    assert!(!app.cfg.profiles[0].fg().has_client_cert());
+    // a certificate alone: the key's file is asked for next, and only both are taken
+    app.picked(Pick::ClientCert(id.clone()), Some(client_file("ec.pem")));
+    let next = Pick::ClientKeyOf(id.clone(), client_file("ec.pem"));
+    assert_eq!(
+        app.next_pick.take(),
+        Some(next.clone()),
+        "shown on the next frame"
+    );
+    assert!(app.cert_choice_error.is_none());
+    assert!(!app.cfg.profiles[0].fg().has_client_cert());
+    app.picked(next, Some(client_file("ec.key")));
     let auth = app.cfg.profiles[0].fg().auth.clone();
-    let path = |f: Option<net::FilePath>| f.map(|f| f.as_path().display().to_string());
-    assert_eq!(path(auth.cert_file).as_deref(), Some("/home/jane/jane.pem"));
-    assert_eq!(path(auth.key_file).as_deref(), Some("/home/jane/jane.key"));
-    assert!(app.cfg.profiles[0].fg().has_client_cert());
+    assert_eq!(path(&auth.cert_file), Some(client_file("ec.pem")));
+    assert_eq!(path(&auth.key_file), Some(client_file("ec.key")));
+    assert!(auth.cert_passphrase.is_empty());
     assert_eq!(app.cfg.profiles[0].problems(), [] as [&str; 0]);
-    assert_eq!(buttons(&mut app, "Choose…"), 2);
-}
-
-/// The test certificates of `fgipsec_core::clientcert`.
-fn client_file(name: &str) -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../core/testdata/client")
-        .join(name)
+    assert_eq!(buttons(&mut app, "Choose…"), 2, "the key has its row now");
+    // another key for the same certificate: one that doesn't belong changes nothing
+    app.picked(Pick::ClientKey(id.clone()), Some(client_file("other.key")));
+    assert!(app.cert_choice_error.is_some());
+    assert_eq!(
+        path(&app.cfg.profiles[0].fg().auth.key_file),
+        Some(client_file("ec.key"))
+    );
+    app.picked(
+        Pick::ClientKey(id.clone()),
+        Some(client_file("ec-sec1.key")),
+    );
+    assert_eq!(
+        path(&app.cfg.profiles[0].fg().auth.key_file),
+        Some(client_file("ec-sec1.key"))
+    );
+    // one file with both: the key's row goes
+    app.picked(Pick::ClientCert(id), Some(client_file("bundle.pem")));
+    let auth = app.cfg.profiles[0].fg().auth.clone();
+    assert_eq!(path(&auth.cert_file), Some(client_file("bundle.pem")));
+    assert_eq!(auth.key_file, None);
+    assert_eq!(buttons(&mut app, "Choose…"), 1);
 }
 
 #[test]
-fn a_certificate_is_imported_with_its_key_file_and_its_passphrase() {
+fn a_protected_certificate_file_stays_where_it_is_and_its_passphrase_is_kept() {
     let _t = TempConfig::new();
     let store = MemoryStore::default();
     let mut app = app_with_connection(&store);
     let id = app.cfg.profiles[0].id.clone();
     app.cfg.profiles[0].fg().sso.enabled = false;
     app.cfg.profiles[0].fg().auth.mode = UserAuth::Certificate;
-    let imported = |app: &App| {
-        app.cfg.profiles[0]
-            .fortigate()
-            .unwrap()
-            .auth
-            .imported_cert
-            .clone()
-    };
+    let auth = |app: &App| app.cfg.profiles[0].fortigate().unwrap().auth.clone();
 
-    // a certificate alone: the key's file is asked for next
-    app.picked(Pick::ClientImport(id.clone()), Some(client_file("ec.pem")));
-    let next = Pick::ClientImportKey(id.clone(), client_file("ec.pem"));
-    assert_eq!(
-        app.next_pick.take(),
-        Some(next.clone()),
-        "shown on the next frame"
-    );
-    assert!(imported(&app).is_empty() && app.cert_import.is_none());
     // the key has a passphrase: the dialog opens, and stays open after a wrong one
+    app.picked(Pick::ClientCert(id.clone()), Some(client_file("ec.pem")));
+    let next = app.next_pick.take().expect("the key's file is asked for");
     app.picked(next, Some(client_file("encrypted.key")));
     let labels = editor_labels(&mut app);
     assert!(labels.iter().any(|l| l == "Passphrase"), "{labels:?}");
-    let mut job = app.cert_import.take().unwrap();
+    let mut job = app.cert_choice.take().unwrap();
     assert_eq!(job.protected(), "encrypted.key");
     job.passphrase = "wrong".into();
-    app.import_cert(job, Some("wrong"));
-    assert!(app.cert_import.as_ref().is_some_and(|j| j.wrong));
-    let job = app.cert_import.take().unwrap();
-    app.import_cert(job, Some("test"));
-    assert!(app.cert_import.is_none() && app.cert_import_error.is_none());
-    let pem = imported(&app);
-    assert!(pem.contains("BEGIN CERTIFICATE") && !pem.contains("ENCRYPTED"));
-    // imported: the file rows make way, Remove is offered
-    let labels = editor_labels(&mut app);
-    assert!(labels.iter().any(|l| l == "Remove"), "{labels:?}");
-    assert!(!labels.iter().any(|l| l == "Choose…"), "{labels:?}");
-    assert!(app.cfg.profiles[0].fg().has_client_cert());
+    app.choose_cert(job, Some("wrong"));
+    assert!(app.cert_choice.as_ref().is_some_and(|j| j.wrong));
+    assert!(auth(&app).cert_file.is_none(), "nothing is taken yet");
+    let job = app.cert_choice.take().unwrap();
+    app.choose_cert(job, Some("test"));
+    assert!(app.cert_choice.is_none() && app.cert_choice_error.is_none());
+    assert_eq!(auth(&app).cert_passphrase, "test");
+    assert!(auth(&app).key_file.is_some());
 
-    // Save puts it into the keyring, and nothing of it into the profile's file
+    // Save puts the passphrase into the keyring; the profile's file has the paths and nothing of the files
     app.save();
     assert_eq!(
-        store.get(&id, Kind::ClientCert).unwrap().as_deref(),
-        Some(pem.as_str())
+        store.get(&id, Kind::CertPassphrase).unwrap().as_deref(),
+        Some("test")
     );
     let saved = file();
+    assert!(saved.contains("encrypted.key"), "{saved}");
     assert!(
-        !saved.contains("BEGIN") && !saved.contains("imported"),
+        !saved.contains("BEGIN") && !saved.contains("passphrase"),
         "{saved}"
     );
     // and the next start reads it back
     let again = app_with(&store);
-    assert_eq!(imported(&again), pem);
+    assert_eq!(auth(&again).cert_passphrase, "test");
 
-    // a .p12 file brings both; what can't be read is reported and changes nothing
+    // a .p12 file brings both
     app.picked(
-        Pick::ClientImport(id.clone()),
+        Pick::ClientCert(id.clone()),
         Some(client_file("rsa-legacy.p12")),
     );
-    let job = app.cert_import.take().expect("it has a passphrase");
-    app.import_cert(job, Some("test"));
-    assert_ne!(imported(&app), pem, "replaced");
-    let rsa = imported(&app);
-    app.picked(Pick::ClientImport(id), Some(client_file("other.key")));
     assert!(
-        app.cert_import_error
-            .as_deref()
-            .is_some_and(|e| e.contains("holds no certificate")),
-        "{:?}",
-        app.cert_import_error
+        auth(&app).key_file.is_some(),
+        "unchanged until the passphrase fits"
     );
-    assert_eq!(imported(&app), rsa);
+    let job = app.cert_choice.take().expect("it has a passphrase");
+    app.choose_cert(job, Some("test"));
+    let now = auth(&app);
+    assert!(
+        now.cert_file
+            .is_some_and(|f| f.as_path() == client_file("rsa-legacy.p12"))
+    );
+    assert_eq!((now.key_file, now.cert_passphrase.as_str()), (None, "test"));
+    // one without a passphrase: the one kept goes with the next Save
+    app.picked(
+        Pick::ClientCert(id.clone()),
+        Some(client_file("ec-nopass.p12")),
+    );
+    assert!(auth(&app).cert_passphrase.is_empty());
+    app.save();
+    assert_eq!(store.get(&id, Kind::CertPassphrase).unwrap(), None);
 }
 
 #[test]

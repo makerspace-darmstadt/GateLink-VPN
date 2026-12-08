@@ -11,14 +11,12 @@ use std::sync::mpsc::{Receiver, channel};
 pub enum Pick {
     /// the CA certificate file of the connection with this id
     Ca(String),
-    /// the certificate the connection with this id signs in with
+    /// the certificate the connection with this id signs in with: a .p12 file, or PEM or DER
     ClientCert(String),
-    /// that certificate's private key
+    /// that certificate's private key, when its file doesn't hold it
     ClientKey(String),
-    /// a certificate to import for the connection with this id: a .p12 file, or PEM or DER
-    ClientImport(String),
     /// the private key that belongs to the certificate file just chosen for that connection
-    ClientImportKey(String, PathBuf),
+    ClientKeyOf(String, PathBuf),
     /// a connection file to import
     Import,
 }
@@ -32,20 +30,12 @@ impl Pick {
                 .add_filter("All files", &["*"]),
             Pick::ClientCert(_) => rfd::FileDialog::new()
                 .set_title("Certificate File")
-                .add_filter("Certificates (PEM, DER)", &["pem", "crt", "cer", "der"])
-                .add_filter("All files", &["*"]),
-            Pick::ClientKey(_) => rfd::FileDialog::new()
-                .set_title("Private Key File")
-                .add_filter("Private keys (PEM, DER)", &["pem", "key", "der"])
-                .add_filter("All files", &["*"]),
-            Pick::ClientImport(_) => rfd::FileDialog::new()
-                .set_title("Import Certificate")
                 .add_filter(
                     "Certificates (PKCS#12, PEM, DER)",
                     &["p12", "pfx", "pem", "crt", "cer", "der"],
                 )
                 .add_filter("All files", &["*"]),
-            Pick::ClientImportKey(..) => rfd::FileDialog::new()
+            Pick::ClientKey(_) | Pick::ClientKeyOf(..) => rfd::FileDialog::new()
                 .set_title("The Certificate's Private Key")
                 .add_filter("Private keys (PEM, DER)", &["pem", "key", "der"])
                 .add_filter("All files", &["*"]),

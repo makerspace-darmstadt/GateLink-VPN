@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The certificate a connection signs in with. Two ways to have one:
-//!
-//! - imported (`import`): read once from a .p12/.pfx file or PEM/DER files, a passphrase taken off, and kept as
-//!   PEM text in the system's keychain like the other secrets (`from_imported` reads it back at connect);
-//! - two files the profile names (`load`), read at every connect; the key must have no passphrase.
+//! The certificate a connection signs in with: files the profile names, read at every connect (`load`). One file
+//! with both (a .p12/.pfx file, or PEM), or the certificate's file and the key's (PEM or DER). The files stay
+//! where they are: nothing of them is copied or kept anywhere. Only a passphrase, if the file or the key has one,
+//! is kept in the system's keychain like the other secrets.
 //!
 //! Everything here runs in the app, as the user. The privileged helper never opens a path it was given.
 
@@ -21,7 +20,6 @@ const MAX_FILE: u64 = 1024 * 1024;
 struct Origin {
     cert: String,
     key: String,
-    imported: bool,
 }
 
 impl Origin {
@@ -29,25 +27,12 @@ impl Origin {
         Self {
             cert: cert.display().to_string(),
             key: key.display().to_string(),
-            imported: false,
-        }
-    }
-
-    fn imported() -> Self {
-        Self {
-            cert: "the imported certificate".into(),
-            key: "the imported private key".into(),
-            imported: true,
         }
     }
 
     /// What to do about a certificate or key that can't be used.
     fn again(&self) -> &'static str {
-        if self.imported {
-            "import the certificate again under Sign-in → Import…"
-        } else {
-            "choose the certificate and the key that were made together under Sign-in, or import them there"
-        }
+        "choose the certificate and the key that were made together under Sign-in"
     }
 
     fn cert_unusable(&self, why: &str, help: &str) -> String {
@@ -125,7 +110,7 @@ fn find_key(data: &[u8]) -> KeyFound {
 
 const LEGACY: &str =
     "it is protected with a passphrase in OpenSSL's old format, which this app can't read";
-const LEGACY_HELP: &str = "convert it (openssl pkey -in key.pem -aes256 -out key-new.pem), then import the new file under Sign-in";
+const LEGACY_HELP: &str = "convert it (openssl pkey -in key.pem -aes256 -out key-new.pem), then choose the new file under Sign-in";
 
 /// The public key (SubjectPublicKeyInfo, DER) that belongs to `key`; None when it is no key of a kind this knows.
 fn public_of(key: &PrivateKey) -> Option<Vec<u8>> {
@@ -218,50 +203,21 @@ fn choose(
     Ok((cert, key))
 }
 
-/// The certificate in `cert_file` and its private key in `key_file` (which may be the same file). Of several
-/// certificates, the one the key belongs to is taken. Refuses a certificate that isn't valid today.
-pub fn load(cert_file: &Path, key_file: &Path) -> Result<(CertDer, PrivateKey), String> {
-    let o = Origin::files(cert_file, key_file);
-    let certs = certs_in(&read("certificate", cert_file)?);
-    if certs.is_empty() {
-        return Err(o.cert_unusable(
-            "it holds no certificate",
-            "choose your certificate as a PEM or DER file under Sign-in → Certificate File, or import a .p12 or \
-             .pfx file with Import…",
-        ));
-    }
-    let key = match find_key(&read("private key", key_file)?) {
-        KeyFound::Plain(key) => key,
-        KeyFound::Encrypted(_) => {
-            return Err(unusable(
-                "private key",
-                &o.key,
-                "it is protected with a passphrase, which can't be asked for at every connect",
-                "import it under Sign-in → Import…: the passphrase is asked for once, and the key is then kept in \
-                 the system's keychain",
-            ));
-        }
-        KeyFound::Legacy => return Err(unusable("private key", &o.key, LEGACY, LEGACY_HELP)),
-        KeyFound::None => return Err(o.key_unusable("it holds no private key")),
-    };
-    choose(certs, key, &o)
-}
-
-/// Why an import didn't give a certificate.
+/// Why reading a certificate and its key didn't give them.
 #[derive(Debug, PartialEq)]
-pub enum ImportError {
+pub enum LoadError {
     /// the file holds a certificate and no key: the key's file is needed too
     NeedsKey,
-    /// the file or the key is protected: ask for the passphrase and try again with it
+    /// the file or the key is protected: the passphrase is needed
     NeedsPassphrase,
     WrongPassphrase,
     /// for the user, as the app's other errors
     Failed(String),
 }
 
-impl From<String> for ImportError {
+impl From<String> for LoadError {
     fn from(e: String) -> Self {
-        ImportError::Failed(e)
+        LoadError::Failed(e)
     }
 }
 
@@ -280,7 +236,7 @@ fn from_pkcs12(
     file: &Path,
     data: &[u8],
     passphrase: Option<&str>,
-) -> Result<(Vec<CertDer>, PrivateKey), ImportError> {
+) -> Result<(Vec<CertDer>, PrivateKey), LoadError> {
     use p12_keystore::error::Error;
     use p12_keystore::{KeyStore, Pkcs12ImportPolicy};
     let bad = |why: &str| {
@@ -295,12 +251,12 @@ fn from_pkcs12(
     let store = KeyStore::from_pkcs12(data, passphrase.unwrap_or(""), Pkcs12ImportPolicy::Strict)
         .map_err(|e| match (e, passphrase) {
         (Error::MacError(_) | Error::Pkcs5Error(_) | Error::UnpadError, None) => {
-            ImportError::NeedsPassphrase
+            LoadError::NeedsPassphrase
         }
         (Error::MacError(_) | Error::Pkcs5Error(_) | Error::UnpadError, Some(_)) => {
-            ImportError::WrongPassphrase
+            LoadError::WrongPassphrase
         }
-        (e, _) => ImportError::Failed(bad(&format!("it can't be read ({e})"))),
+        (e, _) => LoadError::Failed(bad(&format!("it can't be read ({e})"))),
     })?;
     let (_, chain) = store
         .private_key_chain()
@@ -316,51 +272,39 @@ fn from_pkcs12(
 }
 
 /// Take the passphrase off a PKCS#8 key.
-fn decrypt(encrypted: &[u8], passphrase: &str, o: &Origin) -> Result<PrivateKey, ImportError> {
+fn decrypt(encrypted: &[u8], passphrase: &str, o: &Origin) -> Result<PrivateKey, LoadError> {
     use pkcs8::{EncryptedPrivateKeyInfoRef, Error, pkcs5};
     let bad = |e: &dyn std::fmt::Display| o.key_unusable(&format!("it can't be decrypted ({e})"));
     let info = EncryptedPrivateKeyInfoRef::try_from(encrypted).map_err(|e| bad(&e))?;
     let plain = info.decrypt(passphrase).map_err(|e| match e {
         // a wrong passphrase mostly shows as bad padding, now and then as a key that doesn't parse
         Error::EncryptedPrivateKey(pkcs5::Error::DecryptFailed) | Error::Asn1(_) => {
-            ImportError::WrongPassphrase
+            LoadError::WrongPassphrase
         }
-        e => ImportError::Failed(bad(&e)),
+        e => LoadError::Failed(bad(&e)),
     })?;
-    PrivateKey::new(KeyKind::Any, plain.as_bytes().to_vec())
-        .map_err(|_| ImportError::WrongPassphrase)
+    PrivateKey::new(KeyKind::Any, plain.as_bytes().to_vec()).map_err(|_| LoadError::WrongPassphrase)
 }
 
-fn pem(label: &str, der: &[u8]) -> String {
-    let b64 = data_encoding::BASE64.encode(der);
-    let mut out = format!("-----BEGIN {label}-----\n");
-    for line in b64.as_bytes().chunks(64) {
-        out.push_str(std::str::from_utf8(line).expect("base64 is ASCII"));
-        out.push('\n');
-    }
-    out.push_str(&format!("-----END {label}-----\n"));
-    out
-}
-
-/// Read a certificate and its private key for keeping: from `file` alone (a .p12/.pfx file, or PEM with both),
-/// or the key from `key_file`. Returns them as PEM text, the key without a passphrase: a secret, to be kept in the
-/// system's keychain. The errors say what is still needed: the key's file, or the passphrase.
-pub fn import(
-    file: &Path,
+/// The certificate in `cert_file` and its private key: in the same file (a .p12/.pfx file, or PEM with both), or
+/// in `key_file` (PEM or DER). Of several certificates, the one the key belongs to is taken. Refuses a certificate
+/// that isn't valid today. The errors say what is still needed: the key's file, or the passphrase.
+pub fn load(
+    cert_file: &Path,
     key_file: Option<&Path>,
     passphrase: Option<&str>,
-) -> Result<String, ImportError> {
-    let o = Origin::files(file, key_file.unwrap_or(file));
-    let data = read("certificate", file)?;
+) -> Result<(CertDer, PrivateKey), LoadError> {
+    let o = Origin::files(cert_file, key_file.unwrap_or(cert_file));
+    let data = read("certificate", cert_file)?;
     let (certs, key) = if is_pkcs12(&data) {
-        from_pkcs12(file, &data, passphrase)?
+        from_pkcs12(cert_file, &data, passphrase)?
     } else {
         let certs = certs_in(&data);
         if certs.is_empty() {
             return Err(o
                 .cert_unusable(
                     "it holds no certificate",
-                    "choose a .p12 or .pfx file, or your certificate as a PEM or DER file",
+                    "choose a .p12 or .pfx file, or your certificate as a PEM or DER file, under Sign-in",
                 )
                 .into());
         }
@@ -374,47 +318,54 @@ pub fn import(
         };
         let key = match (found, passphrase) {
             (KeyFound::Plain(key), _) => key,
-            (KeyFound::Encrypted(_), None) => return Err(ImportError::NeedsPassphrase),
+            (KeyFound::Encrypted(_), None) => return Err(LoadError::NeedsPassphrase),
             (KeyFound::Encrypted(der), Some(passphrase)) => decrypt(&der, passphrase, &o)?,
             (KeyFound::Legacy, _) => {
                 return Err(unusable("private key", &o.key, LEGACY, LEGACY_HELP).into());
             }
-            (KeyFound::None, _) if key_file.is_none() => return Err(ImportError::NeedsKey),
+            (KeyFound::None, _) if key_file.is_none() => return Err(LoadError::NeedsKey),
             (KeyFound::None, _) => return Err(o.key_unusable("it holds no private key").into()),
         };
         (certs, key)
     };
-    let (cert, key) = choose(certs, key, &o)?;
-    let label = match key.kind() {
-        KeyKind::Any => "PRIVATE KEY",
-        KeyKind::Rsa => "RSA PRIVATE KEY",
-        KeyKind::Ecdsa => "EC PRIVATE KEY",
-    };
-    Ok(pem("CERTIFICATE", cert.as_der()) + &pem(label, key.expose_der()))
+    Ok(choose(certs, key, &o)?)
 }
 
-/// The certificate and key of `imported`, what `import` returned and the keychain kept.
-pub fn from_imported(imported: &str) -> Result<(CertDer, PrivateKey), String> {
-    let o = Origin::imported();
-    let certs = certs_in(imported.as_bytes());
-    match find_key(imported.as_bytes()) {
-        KeyFound::Plain(key) if !certs.is_empty() => choose(certs, key, &o),
-        _ => Err(o.cert_unusable("what the keychain holds can't be read", o.again())),
-    }
-}
-
-/// Whose certificate `imported` is and until when, for the form: `CN=jane, valid until 2027-12-07`.
-pub fn describe(imported: &str) -> Option<String> {
-    let cert = certs_in(imported.as_bytes()).into_iter().next()?;
-    let (_, c) = x509_parser::parse_x509_certificate(cert.as_der()).ok()?;
-    let end = c.validity().not_after.to_datetime();
-    Some(format!(
-        "{}, valid until {}-{:02}-{:02}",
-        c.subject(),
-        end.year(),
-        end.month() as u8,
-        end.day()
-    ))
+/// `load` at connect, when nobody can be asked: what is still needed is an error for the user. An empty
+/// `passphrase` is none.
+pub fn load_to_connect(
+    cert_file: &Path,
+    key_file: Option<&Path>,
+    passphrase: &str,
+) -> Result<(CertDer, PrivateKey), String> {
+    let protected = key_file.unwrap_or(cert_file).display().to_string();
+    let again = "choose the file again under Sign-in and enter its passphrase";
+    load(
+        cert_file,
+        key_file,
+        (!passphrase.is_empty()).then_some(passphrase),
+    )
+    .map_err(|e| match e {
+        LoadError::NeedsKey => unusable(
+            "certificate",
+            &cert_file.display().to_string(),
+            "it holds no private key",
+            "choose the private key's file under Sign-in too",
+        ),
+        LoadError::NeedsPassphrase => unusable(
+            "private key",
+            &protected,
+            "it is protected with a passphrase, and none is kept for it",
+            again,
+        ),
+        LoadError::WrongPassphrase => unusable(
+            "private key",
+            &protected,
+            "the passphrase kept for it doesn't fit",
+            again,
+        ),
+        LoadError::Failed(e) => e,
+    })
 }
 
 #[cfg(test)]
@@ -429,6 +380,11 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("testdata/client")
             .join(name)
+    }
+
+    /// The certificate and key of two files without a passphrase.
+    fn pair(cert: &str, key: &str) -> Result<(CertDer, PrivateKey), String> {
+        load_to_connect(&file(cert), Some(&file(key)), "")
     }
 
     fn subject(cert: &CertDer) -> String {
@@ -446,7 +402,7 @@ mod tests {
             ("ec.pem", "ec-sec1.der.key", KeyKind::Any),
             ("rsa.pem", "rsa.key", KeyKind::Rsa),
         ] {
-            let (_, k) = load(&file(cert), &file(key)).unwrap_or_else(|e| panic!("{key}: {e}"));
+            let (_, k) = pair(cert, key).unwrap_or_else(|e| panic!("{key}: {e}"));
             assert_eq!(k.kind(), kind, "{key}");
         }
     }
@@ -454,33 +410,31 @@ mod tests {
     /// `mldsa65` is an ML-DSA-65 pair, `mldsa87.key` an ML-DSA-87 key without a certificate.
     #[test]
     fn an_ml_dsa_key_goes_with_a_certificate_of_its_kind() {
-        let (cert, key) = load(&file("mldsa65.pem"), &file("mldsa65.key")).unwrap();
+        let (cert, key) = pair("mldsa65.pem", "mldsa65.key").unwrap();
         assert_eq!(subject(&cert), "CN=mldsa test");
         assert_eq!(key.kind(), KeyKind::Any);
         for (cert, key) in [("mldsa65.pem", "mldsa87.key"), ("ec.pem", "mldsa65.key")] {
-            let e = load(&file(cert), &file(key)).unwrap_err();
+            let e = pair(cert, key).unwrap_err();
             assert!(e.contains("doesn't belong to the certificate"), "{e}");
         }
-        let e = load(&file("mldsa65.pem"), &file("ec.key")).unwrap_err();
+        let e = pair("mldsa65.pem", "ec.key").unwrap_err();
         assert!(e.contains("doesn't belong to the certificate"), "{e}");
-        // imported, it reads back
-        let text = import(&file("mldsa65.pem"), Some(&file("mldsa65.key")), None).unwrap();
-        let (cert, _) = from_imported(&text).unwrap();
-        assert_eq!(subject(&cert), "CN=mldsa test");
     }
 
     #[test]
     fn one_file_may_hold_both_and_the_keys_certificate_is_taken() {
-        let (cert, _) = load(&file("bundle.pem"), &file("bundle.pem")).unwrap();
+        let (cert, _) = pair("bundle.pem", "bundle.pem").unwrap();
+        assert_eq!(subject(&cert), "CN=alice test");
+        let (cert, _) = load(&file("bundle.pem"), None, None).unwrap();
         assert_eq!(subject(&cert), "CN=alice test");
     }
 
     #[test]
     fn what_cannot_work_is_refused_with_the_reason() {
-        let e = |cert: &str, key: &str| load(&file(cert), &file(key)).unwrap_err();
+        let e = |cert: &str, key: &str| pair(cert, key).unwrap_err();
         assert!(e("ec.pem", "other.key").contains("doesn't belong to the certificate"));
         assert!(e("ec.pem", "rsa.key").contains("doesn't belong to the certificate"));
-        assert!(e("ec.pem", "encrypted.key").contains("Sign-in → Import…"));
+        assert!(e("ec.pem", "encrypted.key").contains("none is kept for it"));
         assert!(e("expired.pem", "ec.key").contains("expired on"));
         assert!(e("ec.key", "ec.key").contains("holds no certificate"));
         assert!(e("ec.pem", "ec.pem").contains("holds no private key"));
@@ -495,19 +449,12 @@ mod tests {
     /// `rsa-legacy` (3DES and RC2 as older systems write them, "test"), `rsa-extra` (the rsa pair and the
     /// unrelated ec certificate, "pässwörd").
     #[test]
-    fn an_import_takes_the_passphrase_off_and_reads_back() {
+    fn protected_files_are_read_with_their_passphrase() {
         let ok = |file: &str, key: Option<&str>, pass: Option<&str>, subject: &str| {
             let key = key.map(self::file);
-            let pem = import(&self::file(file), key.as_deref(), pass)
+            let (cert, _) = load(&self::file(file), key.as_deref(), pass)
                 .unwrap_or_else(|e| panic!("{file}: {e:?}"));
-            assert!(!pem.contains("ENCRYPTED"), "{file}");
-            let (cert, _) = from_imported(&pem).unwrap_or_else(|e| panic!("{file}: {e}"));
             assert_eq!(self::subject(&cert), subject, "{file}");
-            assert!(
-                describe(&pem)
-                    .unwrap()
-                    .starts_with(&format!("{subject}, valid until 2"))
-            );
         };
         ok("bundle.pem", None, None, "CN=alice test");
         ok("ec.pem", Some("ec.key"), None, "CN=alice test");
@@ -526,30 +473,30 @@ mod tests {
     }
 
     #[test]
-    fn an_import_says_what_it_still_needs() {
+    fn a_load_says_what_it_still_needs() {
         let e = |file: &str, key: Option<&str>, pass: Option<&str>| {
             let key = key.map(self::file);
-            import(&self::file(file), key.as_deref(), pass).unwrap_err()
+            load(&self::file(file), key.as_deref(), pass).unwrap_err()
         };
-        assert_eq!(e("ec.pem", None, None), ImportError::NeedsKey);
+        assert_eq!(e("ec.pem", None, None), LoadError::NeedsKey);
         assert_eq!(
             e("ec.pem", Some("encrypted.key"), None),
-            ImportError::NeedsPassphrase
+            LoadError::NeedsPassphrase
         );
         assert_eq!(
             e("ec.pem", Some("encrypted.key"), Some("wrong")),
-            ImportError::WrongPassphrase
+            LoadError::WrongPassphrase
         );
         for p12 in ["ec.p12", "rsa-legacy.p12", "rsa-extra.p12"] {
-            assert_eq!(e(p12, None, None), ImportError::NeedsPassphrase, "{p12}");
+            assert_eq!(e(p12, None, None), LoadError::NeedsPassphrase, "{p12}");
             assert_eq!(
                 e(p12, None, Some("wrong")),
-                ImportError::WrongPassphrase,
+                LoadError::WrongPassphrase,
                 "{p12}"
             );
         }
         let failed = |file: &str, key: Option<&str>, why: &str| match e(file, key, Some("test")) {
-            ImportError::Failed(e) => assert!(e.contains(why), "{file}: {e}"),
+            LoadError::Failed(e) => assert!(e.contains(why), "{file}: {e}"),
             e => panic!("{file}: {e:?}"),
         };
         failed("ec.key", None, "holds no certificate");
@@ -561,8 +508,15 @@ mod tests {
         );
         failed("expired.pem", Some("ec.key"), "expired on");
         failed("missing.p12", None, "can't be used");
-        assert!(from_imported("").is_err() && describe("").is_none());
-        assert!(from_imported(&std::fs::read_to_string(file("ec.pem")).unwrap()).is_err());
+        // at connect nobody can be asked
+        let e = |file: &str, key: Option<&str>, pass: &str| {
+            let key = key.map(self::file);
+            load_to_connect(&self::file(file), key.as_deref(), pass).unwrap_err()
+        };
+        assert!(e("ec.pem", None, "").contains("choose the private key's file"));
+        assert!(e("ec.p12", None, "").contains("none is kept for it"));
+        assert!(e("ec.p12", None, "wrong").contains("doesn't fit"));
+        assert!(load_to_connect(&file("ec.p12"), None, "test").is_ok());
     }
 
     #[test]

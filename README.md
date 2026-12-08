@@ -47,7 +47,7 @@ are trademarks of Fortinet, Inc.
 |---|---|
 | Single sign-on (SAML) | Your browser opens the login page of your identity provider and the app connects once you are signed in. Tested with Keycloak. A second factor at the identity provider works, because it happens in the browser. |
 | Username and password | The classic sign-in over EAP, as FortiClient does it for IKEv2. The password can be kept in the system's keychain or asked for each time. |
-| Certificate | You prove who you are with a certificate and its private key instead of a password. Import it once from a `.p12`/`.pfx` or PEM file (a passphrase is asked for once) and it is kept in the system's keychain, or name two files that are read at every connect. RSA, ECDSA, Ed25519 and ML-DSA keys. The gateway has to show a certificate too. |
+| Certificate | You prove who you are with a certificate and its private key instead of a password. Choose a `.p12`/`.pfx` file, or the certificate's and the key's PEM or DER files. The files stay where they are and are read at every connect; a passphrase is asked for once and kept in the system's keychain. RSA, ECDSA, Ed25519 and ML-DSA keys. The gateway has to show a certificate too. |
 | Pre-shared key only | No user sign-in; the shared key is all the gateway asks for. |
 
 With single sign-on you can also copy the login link instead of having the browser opened, and the app warns you
@@ -108,7 +108,7 @@ gateway's DNS servers stay reachable when the routed networks leave them out: th
 
 - A native window with a light and a dark look, a tray icon with Connect and Disconnect, and notifications when
   a connection comes up or ends.
-- Passwords, keys and an imported certificate live in the system's keychain (Secret Service, macOS Keychain, Windows Credential
+- Passwords, keys and a certificate file's passphrase live in the system's keychain (Secret Service, macOS Keychain, Windows Credential
   Manager), never in a file.
 - A status card with the connection's state and the bytes sent and received.
 - A log panel that shows what the app and the VPN engine are doing, with a verbose mode for troubleshooting.
@@ -155,7 +155,7 @@ preset; for a gateway without post-quantum key exchange, switch to Classical the
 - One-time codes (FortiToken) as a second factor inside the VPN login. A second factor at your identity
   provider works.
 - A certificate together with a username and password or single sign-on, and certificates whose key stays in
-  the system's certificate store or on a smart card: the key has to be in a file you can import.
+  the system's certificate store or on a smart card: certificate and key have to be in files you choose.
 - Connecting automatically at login, or reconnecting on its own.
 - Post-quantum authentication as something to rely on. The key exchange is quantum-safe; the proofs of identity
   are usually classical. ML-DSA certificates work in our lab against FortiOS 8.0.3, which needs

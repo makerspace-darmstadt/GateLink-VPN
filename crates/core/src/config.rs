@@ -45,7 +45,7 @@ pub const CLIENT_CERT_NEEDS_GATEWAY_CERT: &str = "A certificate sign-in needs a 
 /// Shown in the form, not among `problems`: like a missing password, a missing certificate stops a connect, not a
 /// save.
 pub const CLIENT_CERT_NEEDED: &str =
-    "Import your certificate, or choose its file and its private key file.";
+    "Choose your certificate's file, and its private key's file if the key isn't in the same one.";
 
 const RNG_FAILED: &str = "the system random number generator works";
 
@@ -360,22 +360,23 @@ pub struct Auth {
     #[serde(skip)]
     pub password: String,
     pub save_password: bool,
-    /// the certificate to sign in with (PEM or DER), with `UserAuth::Certificate`
+    /// the certificate to sign in with, with `UserAuth::Certificate`: PEM or DER, or a .p12/.pfx file with its key.
+    /// The file stays where it is and is read at every connect
     #[serde(
         skip_serializing_if = "Option::is_none",
         deserialize_with = "empty_as_none"
     )]
     pub cert_file: Option<FilePath>,
-    /// its private key (PEM or DER, not encrypted): the file stays where it is and is read at every connect
+    /// its private key (PEM or DER), when the certificate's file doesn't hold it: read at every connect too
     #[serde(
         skip_serializing_if = "Option::is_none",
         deserialize_with = "empty_as_none"
     )]
     pub key_file: Option<FilePath>,
-    /// an imported certificate and its private key, as PEM text (`clientcert::import`): used instead of the two
-    /// files. Kept in the system's keychain, never in the profile file
+    /// the passphrase of the certificate's file or of the key, if it has one. Kept in the system's keychain, never
+    /// in the profile file
     #[serde(skip)]
-    pub imported_cert: String,
+    pub cert_passphrase: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -596,7 +597,7 @@ impl Default for Auth {
             save_password: false,
             cert_file: None,
             key_file: None,
-            imported_cert: String::new(),
+            cert_passphrase: String::new(),
         }
     }
 }
@@ -716,10 +717,9 @@ impl Profile {
 }
 
 impl FortiGate {
-    /// Whether a certificate sign-in has what it needs: an imported certificate, or both files.
+    /// Whether a certificate sign-in has its certificate file. The key is in it, or in `key_file`.
     pub fn has_client_cert(&self) -> bool {
-        !self.auth.imported_cert.is_empty()
-            || (self.auth.cert_file.is_some() && self.auth.key_file.is_some())
+        self.auth.cert_file.is_some()
     }
 
     /// Whether a pre-shared key is used: by the gateway, or by a client that signs in with nothing else.

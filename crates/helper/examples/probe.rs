@@ -9,8 +9,8 @@
 //! Settings come from the environment, so secrets stay off the command line:
 //!   FGT_GATEWAY                               required
 //!   EAP_ID, EAP_SECRET                        sign in with a username and password, or
-//!   CLIENT_CERT, CLIENT_KEY (files)           with a certificate (certificate gateway authentication only), or
-//!   CLIENT_IMPORT (a .p12 or PEM file), CLIENT_PASSPHRASE   with a certificate imported as the app does it
+//!   CLIENT_CERT, CLIENT_KEY (files), CLIENT_PASSPHRASE   with a certificate (certificate gateway authentication
+//!                                             only); no CLIENT_KEY when CLIENT_CERT holds the key (.p12, PEM)
 //!   TRANSPORT (udp | tcp), FGT_IKE_PORT (500; with tcp the gateway's ike-tcp-port, 4500)
 //!   GW_CERT_NAME (CN=<gateway>), GW_CA_FILE (system store)   certificate gateway authentication, the default
 //!   FGT_PSK                                   pre-shared key instead of a certificate
@@ -150,25 +150,13 @@ mod probe {
             ipv6: var("IPV6").is_none_or(|v| v != "0"),
             local_id: None,
             auth: match var("CLIENT_CERT") {
-                None if var("CLIENT_IMPORT").is_some() => {
-                    use fgipsec_core::clientcert;
-                    let file = need("CLIENT_IMPORT")?;
-                    let pem = clientcert::import(
-                        file.as_ref(),
-                        None,
-                        var("CLIENT_PASSPHRASE").as_deref(),
-                    )
-                    .map_err(|e| format!("{file}: {e:?}"))?;
-                    let (cert, key) = clientcert::from_imported(&pem)?;
-                    println!(
-                        "IMPORTED {}",
-                        clientcert::describe(&pem).unwrap_or_default()
-                    );
-                    ClientAuth::Certificate { cert, key }
-                }
                 Some(cert) => {
-                    let key = need("CLIENT_KEY")?;
-                    let (cert, key) = fgipsec_core::clientcert::load(cert.as_ref(), key.as_ref())?;
+                    let key = var("CLIENT_KEY");
+                    let (cert, key) = fgipsec_core::clientcert::load_to_connect(
+                        cert.as_ref(),
+                        key.as_ref().map(|k| k.as_ref()),
+                        &var("CLIENT_PASSPHRASE").unwrap_or_default(),
+                    )?;
                     ClientAuth::Certificate { cert, key }
                 }
                 None => ClientAuth::Eap {

@@ -11,12 +11,12 @@ pub enum Kind {
     Password,
     /// the post-quantum pre-shared key
     Ppk,
-    /// an imported certificate to sign in with and its private key, as PEM text
-    ClientCert,
+    /// the passphrase of the certificate file (or key file) a connection signs in with
+    CertPassphrase,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Psk, Kind::Password, Kind::Ppk, Kind::ClientCert];
+    pub const ALL: [Kind; 4] = [Kind::Psk, Kind::Password, Kind::Ppk, Kind::CertPassphrase];
 
     /// value of the `kind` item attribute
     #[cfg(any(
@@ -31,7 +31,7 @@ impl Kind {
             Kind::Psk => "psk",
             Kind::Password => "password",
             Kind::Ppk => "ppk",
-            Kind::ClientCert => "client-cert",
+            Kind::CertPassphrase => "cert-passphrase",
         }
     }
     fn name(self) -> &'static str {
@@ -39,7 +39,7 @@ impl Kind {
             Kind::Psk => "PSK",
             Kind::Password => "password",
             Kind::Ppk => "PPK",
-            Kind::ClientCert => "certificate",
+            Kind::CertPassphrase => "certificate passphrase",
         }
     }
 }
@@ -100,7 +100,7 @@ fn stored(p: &Profile, kind: Kind) -> &str {
         (Kind::Password, Vpn::FortiGate(f)) if f.auth.save_password => &f.auth.password,
         (Kind::Password, Vpn::FortiGate(_)) => "",
         (Kind::Ppk, Vpn::FortiGate(f)) => &f.ppk.secret,
-        (Kind::ClientCert, Vpn::FortiGate(f)) => &f.auth.imported_cert,
+        (Kind::CertPassphrase, Vpn::FortiGate(f)) => &f.auth.cert_passphrase,
     }
 }
 
@@ -110,7 +110,7 @@ fn field_ref(p: &Profile, kind: Kind) -> Option<&String> {
         (Kind::Psk, _) => Some(&p.psk),
         (Kind::Password, Vpn::FortiGate(f)) => Some(&f.auth.password),
         (Kind::Ppk, Vpn::FortiGate(f)) => Some(&f.ppk.secret),
-        (Kind::ClientCert, Vpn::FortiGate(f)) => Some(&f.auth.imported_cert),
+        (Kind::CertPassphrase, Vpn::FortiGate(f)) => Some(&f.auth.cert_passphrase),
     }
 }
 
@@ -119,7 +119,7 @@ fn field(p: &mut Profile, kind: Kind) -> Option<&mut String> {
         (Kind::Psk, _) => Some(&mut p.psk),
         (Kind::Password, Vpn::FortiGate(f)) => Some(&mut f.auth.password),
         (Kind::Ppk, Vpn::FortiGate(f)) => Some(&mut f.ppk.secret),
-        (Kind::ClientCert, Vpn::FortiGate(f)) => Some(&mut f.auth.imported_cert),
+        (Kind::CertPassphrase, Vpn::FortiGate(f)) => Some(&mut f.auth.cert_passphrase),
     }
 }
 
@@ -231,7 +231,7 @@ pub fn apply(
     (next, errors)
 }
 
-/// Fill every profile's PSK, PPK and imported certificate, and its password if `save_password`, from the store. One message per failed read.
+/// Fill every profile's PSK, PPK and certificate passphrase, and its password if `save_password`, from the store. One message per failed read.
 pub fn fill(store: &dyn SecretStore, cfg: &mut Config) -> Vec<String> {
     cfg.profiles
         .iter_mut()
@@ -243,9 +243,9 @@ pub fn fill(store: &dyn SecretStore, cfg: &mut Config) -> Vec<String> {
 pub fn fill_profile(store: &dyn SecretStore, p: &mut Profile) -> Vec<String> {
     let mut errors = Vec::new();
     let kinds: &[Kind] = if p.fortigate().is_some_and(|f| f.auth.save_password) {
-        &[Kind::Psk, Kind::Ppk, Kind::ClientCert, Kind::Password]
+        &[Kind::Psk, Kind::Ppk, Kind::CertPassphrase, Kind::Password]
     } else {
-        &[Kind::Psk, Kind::Ppk, Kind::ClientCert]
+        &[Kind::Psk, Kind::Ppk, Kind::CertPassphrase]
     };
     for &kind in kinds {
         match store.get(&p.id, kind) {

@@ -390,20 +390,20 @@ impl App {
         }
     }
 
-    /// The passphrase of a certificate that is being imported. Asked for once: what is kept has none.
+    /// The passphrase of a certificate file that is being chosen. Asked for once: the keychain keeps it.
     fn passphrase_dialog(&mut self, ctx: &egui::Context) {
-        let Some(job) = &mut self.cert_import else {
+        let Some(job) = &mut self.cert_choice else {
             return;
         };
         let mut answer = None;
-        let id = egui::Id::unique("import-passphrase");
-        let modal = egui::Modal::new(egui::Id::unique("cert_import")).show(ctx, |ui| {
+        let id = egui::Id::unique("cert-passphrase");
+        let modal = egui::Modal::new(egui::Id::unique("cert_choice")).show(ctx, |ui| {
             ui.set_max_width(400.0);
             ui.spacing_mut().item_spacing.y = 10.0;
             ui.label(theme::title(ui, "Passphrase", 17.0));
             let body = format!(
-                "{} is protected with a passphrase. It is asked for this once: the certificate and its key are \
-                 then kept in the system's keychain.",
+                "{} is protected with a passphrase. It is asked for this once and then kept in the system's \
+                 keychain. The file stays where it is.",
                 job.protected()
             );
             ui.label(RichText::new(body).color(theme::tokens(ui).secondary));
@@ -418,7 +418,7 @@ impl App {
             }
             ui.add_space(6.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if theme::solid(ui, true, Tone::Primary, "", "Import").clicked() || enter {
+                if theme::solid(ui, true, Tone::Primary, "", "OK").clicked() || enter {
                     answer = Some(true);
                 }
                 if theme::button(ui, true, "", "Cancel").clicked() {
@@ -428,11 +428,11 @@ impl App {
         });
         match answer.or(modal.should_close().then_some(false)) {
             Some(true) => {
-                let job = self.cert_import.take().expect("checked above");
+                let job = self.cert_choice.take().expect("checked above");
                 let passphrase = zeroize::Zeroizing::new(job.passphrase.clone());
-                self.import_cert(job, Some(passphrase.as_str()));
+                self.choose_cert(job, Some(passphrase.as_str()));
             }
-            Some(false) => self.cert_import = None,
+            Some(false) => self.cert_choice = None,
             None => {}
         }
     }
@@ -716,7 +716,7 @@ impl App {
                 ui.memory_mut(|m| m.request_focus(target));
             }
         }
-        let errors = [&self.save_error, &self.share_error, &self.cert_import_error];
+        let errors = [&self.save_error, &self.share_error, &self.cert_choice_error];
         for e in errors.into_iter().flatten() {
             theme::error_banner(ui, e, None, false);
         }
@@ -1575,9 +1575,8 @@ fn connection_card(
     });
 }
 
-const CERT_IMPORT_HELP: &str = "Read your certificate and its private key once, from a .p12 or .pfx file or from PEM or DER files, and keep them in the system's keychain. A passphrase is asked for. The files aren't needed afterwards.";
-const CLIENT_CERT_HELP: &str = "Your certificate, as a PEM or DER file. The FortiGate accepts it when it comes from the CA your administrator set there.";
-const CLIENT_KEY_HELP: &str = "The private key that belongs to the certificate, as a PEM or DER file without a passphrase. The file stays where it is and is read at every connect: keep it readable by you alone.";
+const CLIENT_CERT_HELP: &str = "Your certificate: a .p12 or .pfx file with its private key, or a PEM or DER file. The file stays where it is and is read at every connect; if it has a passphrase, that is asked for once and kept in the system's keychain. The FortiGate accepts the certificate when it comes from the CA your administrator set there.";
+const CLIENT_KEY_HELP: &str = "The private key that belongs to the certificate, as a PEM or DER file, when the certificate's file doesn't hold it. The file stays where it is and is read at every connect: keep it readable by you alone.";
 
 /// A file the connection reads: a button for the file dialog, and the path chosen so far. True when clicked.
 fn file_row(ui: &mut Ui, label: &str, help: &str, file: Option<&crate::net::FilePath>) -> bool {
@@ -1681,40 +1680,12 @@ fn sign_in_card(
             });
             if p.auth.mode == UserAuth::Certificate {
                 ui.add_space(4.0);
-                let imported = fgipsec_core::clientcert::describe(&p.auth.imported_cert);
-                let mut remove = false;
-                ui.horizontal(|ui| {
-                    if ui
-                        .button("Import…")
-                        .on_hover_text(CERT_IMPORT_HELP)
-                        .clicked()
-                    {
-                        *choose = Some(Pick::ClientImport);
-                    }
-                    match &imported {
-                        Some(whose) => {
-                            remove = ui
-                                .button("Remove")
-                                .on_hover_text("Taken out of the keychain when you click Save.")
-                                .clicked();
-                            ui.add(egui::Label::new(whose).truncate())
-                                .on_hover_text(format!("{whose}. Kept in the system's keychain."));
-                        }
-                        None => {
-                            ui.label(theme::weak(ui, "A .p12 or .pfx file, or PEM files"));
-                        }
-                    }
-                });
-                if remove {
-                    p.auth.imported_cert.clear();
+                let cert = p.auth.cert_file.as_ref();
+                if file_row(ui, "Certificate File", CLIENT_CERT_HELP, cert) {
+                    *choose = Some(Pick::ClientCert);
                 }
-                if imported.is_none() {
-                    ui.add_space(4.0);
-                    ui.label(theme::weak(ui, "Or files that are read at every connect:"));
-                    let cert = p.auth.cert_file.as_ref();
-                    if file_row(ui, "Certificate File", CLIENT_CERT_HELP, cert) {
-                        *choose = Some(Pick::ClientCert);
-                    }
+                // a .p12 file brings its key: the row is there once a key file was needed
+                if p.auth.key_file.is_some() {
                     ui.add_space(4.0);
                     let key = p.auth.key_file.as_ref();
                     if file_row(ui, "Private Key File", CLIENT_KEY_HELP, key) {

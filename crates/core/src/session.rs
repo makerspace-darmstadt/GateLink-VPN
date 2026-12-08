@@ -128,7 +128,7 @@ fn no_token() -> String {
 }
 
 /// How FortiGate connection `p` authenticates: SSO -> (UID, SAML token), EAP login -> (username, password),
-/// certificate -> the imported one, or the two files' contents read here as the user, else PSK only.
+/// certificate -> the files' contents read here as the user, else PSK only.
 pub fn client_auth(
     cfg: &Config,
     p: &FortiGate,
@@ -157,16 +157,13 @@ pub fn client_auth(
                 self::missing(
                     "the certificate and its private key",
                     "this connection signs in with a certificate",
-                    "import it under Sign-in, or choose both files there",
+                    "choose the certificate's file under Sign-in",
                 )
             };
-            let (cert, key) = if p.auth.imported_cert.is_empty() {
-                let cert = p.auth.cert_file.as_ref().ok_or_else(none)?;
-                let key = p.auth.key_file.as_ref().ok_or_else(none)?;
-                crate::clientcert::load(cert.as_path(), key.as_path())?
-            } else {
-                crate::clientcert::from_imported(&p.auth.imported_cert)?
-            };
+            let cert = p.auth.cert_file.as_ref().ok_or_else(none)?;
+            let key = p.auth.key_file.as_ref().map(|f| f.as_path());
+            let (cert, key) =
+                crate::clientcert::load_to_connect(cert.as_path(), key, &p.auth.cert_passphrase)?;
             Ok(ClientAuth::Certificate { cert, key })
         }
     }
@@ -1096,7 +1093,7 @@ mod tests {
     }
 
     #[test]
-    fn a_certificate_sign_in_reads_the_two_files() {
+    fn a_certificate_sign_in_reads_the_files() {
         let (cfg, mut p) = profile();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/client");
         let file = |name: &str| Some(dir.join(name).to_str().unwrap().parse().unwrap());
@@ -1104,13 +1101,15 @@ mod tests {
         p.fg().gateway_auth.method = GatewayAuthMethod::Certificate;
         p.fg().auth.mode = UserAuth::Certificate;
         assert!(!p.fortigate().unwrap().has_client_cert());
-        p.fg().auth.cert_file = file("ec.pem");
         assert!(
             client_auth(&cfg, p.fortigate().unwrap(), None)
                 .unwrap_err()
                 .starts_with("error: can't connect without the certificate and its private key\n"),
-            "no key file"
+            "no file"
         );
+        p.fg().auth.cert_file = file("ec.pem");
+        let e = client_auth(&cfg, p.fortigate().unwrap(), None).unwrap_err();
+        assert!(e.contains("it holds no private key"), "no key file: {e}");
         p.fg().auth.key_file = file("ec.key");
         assert_eq!(p.problems(), [] as [&str; 0]);
         assert_eq!(p.sign_in(), "certificate");
@@ -1130,11 +1129,13 @@ mod tests {
         // with SSO on, the certificate settings don't count
         p.fg().sso.enabled = true;
         assert_eq!(p.problems(), [] as [&str; 0]);
-        // an imported certificate goes before the files
+        // one file with both, under the passphrase the keychain keeps
         p.fg().sso.enabled = false;
         p.fg().gateway_auth.method = GatewayAuthMethod::Certificate;
-        p.fg().auth.imported_cert =
-            crate::clientcert::import(&dir.join("rsa-legacy.p12"), None, Some("test")).unwrap();
+        p.fg().auth.cert_file = file("rsa-legacy.p12");
+        p.fg().auth.key_file = None;
+        assert!(client_auth(&cfg, p.fortigate().unwrap(), None).is_err());
+        p.fg().auth.cert_passphrase = "test".into();
         let ClientAuth::Certificate { cert, .. } =
             client_auth(&cfg, p.fortigate().unwrap(), None).unwrap()
         else {
@@ -1142,7 +1143,7 @@ mod tests {
         };
         let (_, c) = x509_parser::parse_x509_certificate(cert.as_der()).unwrap();
         assert_eq!(c.subject().to_string(), "CN=rsa test");
-        p.fg().auth.imported_cert = "not PEM".into();
+        p.fg().auth.cert_passphrase = "wrong".into();
         assert!(client_auth(&cfg, p.fortigate().unwrap(), None).is_err());
     }
 
