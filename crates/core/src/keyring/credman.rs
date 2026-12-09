@@ -17,22 +17,14 @@ use windows_sys::Win32::Security::Credentials::{
 const SERVICE: &str = "FG IPsec Client";
 /// What Windows takes as one credential's secret (CRED_MAX_CREDENTIAL_BLOB_SIZE).
 const MAX: usize = 5 * 512;
-/// A longer secret (a certificate with its key) goes into this many credentials at most: the first under the
-/// plain name, the next under `<name>/1`, and so on. A part that is `MAX` long says another one follows.
-const PARTS: usize = 8;
-
 pub struct CredentialStore;
 
 fn wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(Some(0)).collect()
 }
 
-fn target(profile_id: &str, kind: Kind, part: usize) -> Vec<u16> {
-    let name = format!("{SERVICE}/{profile_id}/{}", kind.attr());
-    match part {
-        0 => wide(&name),
-        n => wide(&format!("{name}/{n}")),
-    }
+fn target(profile_id: &str, kind: Kind) -> Vec<u16> {
+    wide(&format!("{SERVICE}/{profile_id}/{}", kind.attr()))
 }
 
 fn last(what: &str) -> String {
@@ -99,50 +91,33 @@ fn write(target: &mut [u16], label: &str, secret: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn delete_all(profile_id: &str, kind: Kind) -> Result<(), String> {
-    (0..PARTS).try_for_each(|part| delete(&target(profile_id, kind, part)))
-}
-
 impl SecretStore for CredentialStore {
     fn get(&self, profile_id: &str, kind: Kind) -> Result<Option<String>, String> {
-        let mut bytes = Vec::new();
-        for part in 0..PARTS {
-            match read(&target(profile_id, kind, part))? {
-                None if part == 0 => return Ok(None),
-                None => break,
-                Some(b) => {
-                    let full = b.len() == MAX;
-                    bytes.extend(b);
-                    if !full {
-                        break;
-                    }
-                }
-            }
+        match read(&target(profile_id, kind))? {
+            None => Ok(None),
+            Some(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| "the credential isn't text".into()),
         }
-        String::from_utf8(bytes)
-            .map(Some)
-            .map_err(|_| "the credential isn't text".into())
     }
 
     fn set(&self, profile_id: &str, kind: Kind, label: &str, secret: &str) -> Result<(), String> {
-        if secret.len() > MAX * PARTS {
+        if secret.len() > MAX {
             return Err(format!(
-                "Credential Manager takes {} bytes at most, this has {}",
-                MAX * PARTS,
+                "Credential Manager takes {MAX} bytes at most, this has {}",
                 secret.len()
             ));
         }
-        // replace: no part of an older, longer secret stays behind
-        delete_all(profile_id, kind)?;
-        for (part, chunk) in secret.as_bytes().chunks(MAX).enumerate() {
-            write(&mut target(profile_id, kind, part), label, chunk)?;
+        let mut target = target(profile_id, kind);
+        match secret {
+            "" => delete(&target),
+            _ => write(&mut target, label, secret.as_bytes()),
         }
-        Ok(())
     }
 
     fn delete_profile(&self, profile_id: &str) -> Result<(), String> {
         Kind::ALL
             .into_iter()
-            .try_for_each(|k| delete_all(profile_id, k))
+            .try_for_each(|k| delete(&target(profile_id, k)))
     }
 }

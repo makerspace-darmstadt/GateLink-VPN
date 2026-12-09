@@ -1,6 +1,6 @@
 # strongSwan additions
 
-C code this project adds to strongSwan. None of it is IKE or ESP; see `docs/design.md`, "C code we own".
+C code this project adds to strongSwan. None of it is IKE or ESP.
 
 | Path | What | State |
 |---|---|---|

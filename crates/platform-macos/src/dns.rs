@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The VPN's DNS servers, given to the system's resolver through SystemConfiguration: a DNS entry in the dynamic
 //! store, as VPN software adds one. It is a *temporary* value: configd removes it when our session with the store
-//! closes, so also when the helper dies (spike M2).
+//! closes, so also when the helper dies.
 //!
 //! Split tunnel: the servers answer for the profile's domains only (`SupplementalMatchDomains`), which are also
 //! used to complete short names. All traffic: they answer for every name (the empty match domain).

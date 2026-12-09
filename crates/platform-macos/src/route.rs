@@ -373,7 +373,7 @@ mod tests {
                 interface: "en0".parse().unwrap()
             })
         );
-        let onlink = "   route to: 192.168.178.195\ndestination: 192.168.178.195\n  interface: en0\n      flags: <UP,HOST,DONE,LLINFO,WASCLONED,IFSCOPE,IFREF>\n";
+        let onlink = "   route to: 192.168.178.20\ndestination: 192.168.178.20\n  interface: en0\n      flags: <UP,HOST,DONE,LLINFO,WASCLONED,IFSCOPE,IFREF>\n";
         assert_eq!(parse_get(onlink).unwrap().gateway, None);
         let nat64 = "   route to: 64:ff9b::c000:201\ndestination: default\n    gateway: fe80::1%en0\n  interface: en0\n";
         let via = parse_get6(nat64).unwrap();

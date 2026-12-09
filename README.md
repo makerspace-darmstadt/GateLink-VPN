@@ -19,6 +19,7 @@
 <p align="center">
   <a href="#features">Features</a> ·
   <a href="#what-you-need">Requirements</a> ·
+  <a href="#the-gateway-side">Gateway</a> ·
   <a href="#install">Install</a> ·
   <a href="#use">Use</a> ·
   <a href="#what-it-does-not-do-yet">Limits</a> ·
@@ -27,7 +28,7 @@
 </p>
 
 > [!NOTE]
-> **Status: early.** Version 0.3 is being tested by a small group. It works against FortiOS 8.0 in our lab, but
+> **Status: early.** Version 0.4 is being tested by a small group. It works against FortiOS 8.0 in our lab, but
 > expect rough edges, and read [what is missing](#what-it-does-not-do-yet) first.
 
 FG IPsec Client connects a desktop to a FortiGate over IPsec with IKEv2. You sign in the way your gateway is set
@@ -123,8 +124,24 @@ gateway's DNS servers stay reachable when the routed networks leave them out: th
 | macOS | macOS 14 or later, Apple silicon or Intel |
 | Windows | Windows 11, x86-64 |
 
-The gateway side is your administrator's part. The configuration of our lab gateway is in
-[`spikes/fortigate-lab.conf`](spikes/fortigate-lab.conf) as a starting point.
+## The gateway side
+
+For the administrator. The client connects to an ordinary IKEv2 dial-up tunnel with mode config; nothing has
+to be installed on the FortiGate. What is specific to this client:
+
+- **Key exchange.** A new connection uses the Quantum-safe preset, so phase 1 and phase 2 need
+  `addke1 ml-kem-1024` or `ml-kem-768` next to `dhgrp 20`, with `aes256gcm`. Without it, users switch the
+  connection to Classical.
+- **Sign-in.** Username and single sign-on run over EAP (`eap enable`, `eap-identity send-request`). Single
+  sign-on also needs `auth-ike-saml-port` and a certificate on that port that the users' systems trust. For a
+  certificate sign-in the gateway has to show a certificate too.
+- **Split DNS.** The domains come from `internal-domain-list`; `dns-suffix-search` does not reach this client.
+- **TCP.** `ike-tcp-service` and `ike-tcp-port` in the system settings.
+
+Reference configurations from our lab (FortiOS 8.0.3) are in [`examples/fortigate/`](examples/fortigate/):
+[`dial-up.conf`](examples/fortigate/dial-up.conf) for the tunnel with username or single sign-on,
+[`client-certificate.conf`](examples/fortigate/client-certificate.conf) for certificate sign-in, and
+[`options.conf`](examples/fortigate/options.conf) for TCP, DNS domains, a post-quantum pre-shared key and IPv6.
 
 ## Install
 
@@ -178,8 +195,6 @@ FortiGate needs (IPsec over TCP, and the routes and DNS settings the gateway han
 - The parsers that read outside input (connection files, the sign-on reply, the engine's messages,
   certificates) have fuzz targets in [`fuzz/`](fuzz/).
 
-The design, the decisions behind it and what was tested where are in [`docs/design.md`](docs/design.md).
-
 ## Build it yourself
 
 You need Rust (the version in `rust-toolchain.toml`), Docker, and [Task](https://taskfile.dev).
@@ -196,9 +211,10 @@ The results land in `dist/`. Signing settings and the whole release procedure ar
 
 ## Feedback
 
-This is the time when reports help most. If something fails, the log panel in the app has the details; please
-include it. It is written to leave out passwords and keys, but it does show your gateway's address and your
-user name.
+Problems, security problems included, and wishes go to the project's issue tracker on GitHub. If something
+fails, the log panel in the app has the details; please include it. It is written to leave out passwords and
+keys, but it does show your gateway's address and your user name. What changed in each version is in
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## Licence
 

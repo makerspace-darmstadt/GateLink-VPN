@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn reads_the_networks_fortios_sends() {
-        // as captured in spike S1c: 192.168.179.0/24, then a second network
+        // as captured from FortiOS 8.0.3: 192.168.179.0/24, then a second network
         let (nets, log) = parse("13 c0a8b300ffffff00\n13 0a000000ff000000\n");
         assert_eq!(nets, ["192.168.179.0/24", "10.0.0.0/8"]);
         assert!(log.is_empty());
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn reads_the_dns_domains_fortios_sends() {
-        // as captured in spike D1: lab.example.com and example.com, next to the split network
+        // two domains from `internal-domain-list`, next to the split network
         let log = RefCell::new(Vec::new());
         let p = super::parse(
             "13 c0a8b300ffffff00\n25 6c61622e6578616d706c652e636f6d\n25 6578616d706c652e636f6d\n",

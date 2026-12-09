@@ -8,7 +8,8 @@
 # Result: dist/fgipsec-<version>-x64.msi, next to the packages of the other systems; what is in it stays under
 # target/windows/stage.
 #
-# WINTUN: path to wintun.dll for amd64 from the official wintun-0.14.1.zip (https://www.wintun.net/); it is
+# WINTUN: path to wintun.dll for amd64 from the official wintun-0.14.1.zip (https://www.wintun.net/); by default
+#   the archive is expected unpacked in third_party/wintun/ (git ignores that folder). The file is
 #   checked against the checksum below and goes into the installer as it is (it carries WireGuard LLC's
 #   signature). WINTUN_LICENSE: the LICENSE.txt from the same archive (default: next to the "bin" folder).
 # MANUFACTURER: the publisher named in the installer (default below); use the name on the signing certificate.
@@ -19,7 +20,7 @@
 set -eu
 ROOT=$(pwd)
 [ -f "$ROOT/packaging/windows/fgipsec.wxs" ] || { echo "run from the repository root" >&2; exit 1; }
-WINTUN=${WINTUN:-$ROOT/spikes/w1-windows/build/wintun/wintun/bin/amd64/wintun.dll}
+WINTUN=${WINTUN:-$ROOT/third_party/wintun/wintun/bin/amd64/wintun.dll}
 WINTUN_SHA256=e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce
 WINTUN_LICENSE=${WINTUN_LICENSE:-$(dirname "$WINTUN")/../../LICENSE.txt}
 MANUFACTURER=${MANUFACTURER:-FG IPsec Client maintainers}
