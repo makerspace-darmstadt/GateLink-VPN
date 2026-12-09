@@ -9,8 +9,7 @@ publish.workspace = true
 
 [dependencies]
 gatelinkvpn-core.workspace = true
-eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "wayland", "x11"] }
-env_logger = { version = "0.11.11", default-features = false, features = ["auto-color", "humantime"] }
+eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "glow", "wayland", "x11"] }
 log = "0.4"
 opener = { version = "0.9.0", features = ["reveal"] }
 # the system's "open file" dialog: the CA file, importing a connection

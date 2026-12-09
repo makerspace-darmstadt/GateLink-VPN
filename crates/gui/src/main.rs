@@ -10,6 +10,7 @@ mod form;
 mod glide;
 mod notify;
 mod picker;
+mod stderr_log;
 mod theme;
 mod tray;
 mod view;
@@ -1067,7 +1068,7 @@ fn main() -> eframe::Result<()> {
     #[cfg(target_os = "macos")]
     std::thread::spawn(gatelinkvpn_platform_macos::launcher::register_early);
     // RUST_LOG=info/debug shows renderer / windowing backend diagnostics (eframe, egui_glow, winit, glutin)
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    stderr_log::init();
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("GateLink VPN")

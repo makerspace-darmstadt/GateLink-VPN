@@ -986,8 +986,10 @@ impl App {
                     .on_hover_text(&self.info.saml_url)
                     .clicked()
                     {
-                        ui.ctx()
-                            .open_url(egui::OpenUrl::new_tab(&self.info.saml_url));
+                        // the window toolkit is built without its own way of opening links
+                        gatelinkvpn_core::saml::open_browser(&self.info.saml_url, &|e| {
+                            log::warn!("{e}")
+                        });
                     }
                     theme::copy_button(
                         ui,
