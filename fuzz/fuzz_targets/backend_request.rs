@@ -3,8 +3,8 @@
 //! serializes and parses back to itself, and whose values reach charon's config and VICI message without panicking.
 #![no_main]
 
-use fgipsec_strongswan::charon::{self, ConnParams};
-use fgipsec_core::protocol::BackendRequest;
+use gatelinkvpn_strongswan::charon::{self, ConnParams};
+use gatelinkvpn_core::protocol::BackendRequest;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|text: &str| {
@@ -17,7 +17,7 @@ fuzz_target!(|text: &str| {
     assert_eq!(back, r);
     let _ = r.routes.overrides();
     let dns = r.set_dns.then(|| charon::resolvconf_name(&r.ifname, None));
-    for binary in ["/usr/lib/fgipsec/charon", "/usr/sbin/charon-systemd"] {
+    for binary in ["/usr/lib/gatelinkvpn/charon", "/usr/sbin/charon-systemd"] {
         let _ = charon::config_for(
             binary,
             u32::from(r.natt_keepalive.get()),

@@ -5,7 +5,7 @@
 #
 #     sh packaging/macos/dmg.sh <app> <disk image>
 #
-# The app's name must be "FG IPsec Client.app" and the image's volume gets that name: the stored layout finds
+# The app's name must be "GateLink VPN.app" and the image's volume gets that name: the stored layout finds
 # the icons and the background by these names. Signing and notarizing the image is the caller's part
 # (packaging/macos/bundle.sh).
 set -eu

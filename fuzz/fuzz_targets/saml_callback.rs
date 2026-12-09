@@ -3,7 +3,7 @@
 //! line and query parsing, percent decoding.
 #![no_main]
 
-use fgipsec_core::saml;
+use gatelinkvpn_core::saml;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

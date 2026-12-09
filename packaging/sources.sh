@@ -3,7 +3,7 @@
 # Put the sources of a release into dist/, to be published next to its packages (the GNU General Public License
 # asks for the source to be offered where the binaries are):
 #
-#     fgipsec-<version>-source.tar.gz   this repository at the commit being released: the app, our changes to
+#     gatelinkvpn-<version>-source.tar.gz   this repository at the commit being released: the app, our changes to
 #                                       strongSwan and the scripts that build the packages
 #     strongswan-<version>.tar.bz2      the strongSwan release the packages are built from
 #     openssl-<version>.tar.gz          the OpenSSL release in the macOS and Windows packages
@@ -26,7 +26,7 @@ SSL=$(pinned third_party/openssl/build-macos.sh version)
 SSL_SHA=$(pinned third_party/openssl/build-macos.sh sha256)
 mkdir -p dist
 
-git archive --format=tar.gz --prefix="fgipsec-$VERSION/" -o "dist/fgipsec-$VERSION-source.tar.gz" HEAD
+git archive --format=tar.gz --prefix="gatelinkvpn-$VERSION/" -o "dist/gatelinkvpn-$VERSION-source.tar.gz" HEAD
 
 fetch() { # <file> <url> <sha256>
     [ -f "dist/$1" ] || curl -fsSL -o "dist/$1" "$2"
@@ -34,4 +34,4 @@ fetch() { # <file> <url> <sha256>
 }
 fetch "strongswan-$SW.tar.bz2" "https://download.strongswan.org/strongswan-$SW.tar.bz2" "$SW_SHA"
 fetch "openssl-$SSL.tar.gz" "https://github.com/openssl/openssl/releases/download/openssl-$SSL/openssl-$SSL.tar.gz" "$SSL_SHA"
-ls -l "dist/fgipsec-$VERSION-source.tar.gz" "dist/strongswan-$SW.tar.bz2" "dist/openssl-$SSL.tar.gz"
+ls -l "dist/gatelinkvpn-$VERSION-source.tar.gz" "dist/strongswan-$SW.tar.bz2" "dist/openssl-$SSL.tar.gz"

@@ -6,8 +6,8 @@
 //! outside the tunnel, and the IPv6 block) are written to a file before they are added, so `purge` can remove them
 //! after a crash.
 
-use fgipsec_core::net::{IfName, Ipv4Net, Ipv6Net, Mtu};
-use fgipsec_strongswan::charon::RUN_DIR;
+use gatelinkvpn_core::net::{IfName, Ipv4Net, Ipv6Net, Mtu};
+use gatelinkvpn_strongswan::charon::RUN_DIR;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

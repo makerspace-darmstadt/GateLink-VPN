@@ -410,7 +410,7 @@ pub fn sample_request() -> BackendRequest {
         esp_proposals: vec1!["aes256gcm-prfsha384".parse().unwrap()],
         pfs: true,
         natt_keepalive: Keepalive::try_from(20).unwrap(),
-        ifname: "fgipsec0".parse().unwrap(),
+        ifname: "gatelinkvpn0".parse().unwrap(),
         mtu: Mtu::try_from(1400).unwrap(),
         routes: Routes::Custom {
             v4: vec!["10.0.0.0/8".parse().unwrap()],
@@ -619,7 +619,7 @@ mod tests {
             BackendEvent::TunnelUp {
                 ip6: Some("fd00:1::2".parse().unwrap()),
                 routes6: vec!["fd00:2::/64".parse().unwrap()],
-                ifname: "fgipsec0".parse().unwrap(),
+                ifname: "gatelinkvpn0".parse().unwrap(),
                 ip: Ipv4Addr::new(10, 98, 0, 2),
                 routes: vec![Ipv4Net::ALL],
                 full_tunnel: true,

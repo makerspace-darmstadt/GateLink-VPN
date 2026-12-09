@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="crates/gui/assets/fgipsec-256.png" width="112" height="112" alt="FG IPsec Client icon">
+  <img src="crates/gui/assets/gatelinkvpn-256.png" width="112" height="112" alt="GateLink VPN icon">
 </p>
 
-<h1 align="center">FG IPsec Client</h1>
+<h1 align="center">GateLink VPN</h1>
 
 <p align="center">
   An open-source desktop VPN client for FortiGate IPsec dial-up gateways.<br>
@@ -31,7 +31,7 @@
 > **Status: early.** Version 0.4 is being tested by a small group. It works against FortiOS 8.0 in our lab, but
 > expect rough edges, and read [what is missing](#what-it-does-not-do-yet) first.
 
-FG IPsec Client connects a desktop to a FortiGate over IPsec with IKEv2. You sign in the way your gateway is set
+GateLink VPN connects a desktop to a FortiGate over IPsec with IKEv2. You sign in the way your gateway is set
 up: through single sign-on in the browser, with a username and password, with a certificate, or with a
 pre-shared key. The key
 exchange can be post-quantum or classical, so the client also fits gateways that have not moved to ML-KEM. It is
@@ -145,7 +145,7 @@ Reference configurations from our lab (FortiOS 8.0.3) are in [`examples/fortigat
 
 ## Install
 
-Download the package for your system from the releases:
+Download the package for your system from the [releases](https://github.com/makerspace-darmstadt/GateLink-VPN/releases):
 
 | System | Package |
 |---|---|
@@ -206,19 +206,19 @@ task macos                 # the macOS app and disk image (on a Mac)
 task windows               # the Windows installer, cross-built in a container
 ```
 
-The results land in `dist/`. Signing settings and the whole release procedure are described at the top of
-[`Taskfile.yml`](Taskfile.yml).
+The results land in `dist/`. How a release is made is described in
+[`RELEASING.md`](RELEASING.md).
 
 ## Feedback
 
-Problems, security problems included, and wishes go to the project's issue tracker on GitHub. If something
+Problems, security problems included, and wishes go to the [issue tracker](https://github.com/makerspace-darmstadt/GateLink-VPN/issues). If something
 fails, the log panel in the app has the details; please include it. It is written to leave out passwords and
 keys, but it does show your gateway's address and your user name. What changed in each version is in
 [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Licence
 
-FG IPsec Client is free software under the [GNU General Public License, version 3 or later](LICENSE). The packages include the open-source components named above and others, each under
+GateLink VPN is free software under the [GNU General Public License, version 3 or later](LICENSE). The packages include the open-source components named above and others, each under
 its own licence. The details are in [`NOTICE.md`](NOTICE.md) and
 [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt); the source of everything in a package is published with
 each release.

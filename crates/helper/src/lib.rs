@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The privileged side of a connection. It reads one `BackendRequest` as a JSON line on stdin, then treats stdin as a
 //! control channel ("disconnect" or EOF => teardown), and reports progress as `@@{json}` lines on stdout; other lines
-//! are log output (see `fgipsec_core::protocol`).
+//! are log output (see `gatelinkvpn_core::protocol`).
 //!
 //! `session` is the part every system shares, written against the engine and tunnel traits. `linux` and `macos` are
 //! what each system does around it. Linux: `pkexec <app> --backend` runs it as root, it starts a private charon, and
@@ -23,13 +23,13 @@ pub mod session;
 #[cfg(windows)]
 pub mod windows;
 
-/// Entry point for `fgipsec --backend`, run as root (Linux: via pkexec).
+/// Entry point for `gatelinkvpn --backend`, run as root (Linux: via pkexec).
 #[cfg(target_os = "linux")]
 pub fn privileged_main() -> i32 {
     entry::privileged_main(linux::run_privileged)
 }
 
-/// Entry point for `fgipsec --backend`, run as root.
+/// Entry point for `gatelinkvpn --backend`, run as root.
 #[cfg(target_os = "macos")]
 pub fn privileged_main() -> i32 {
     entry::privileged_main(macos::run_privileged)
@@ -38,7 +38,7 @@ pub fn privileged_main() -> i32 {
 #[cfg(target_os = "macos")]
 pub use daemon::daemon_main;
 
-/// Entry point for `fgipsec --backend`, started by the service.
+/// Entry point for `gatelinkvpn --backend`, started by the service.
 #[cfg(windows)]
 pub fn privileged_main() -> i32 {
     entry::privileged_main(windows::run_privileged)

@@ -86,7 +86,7 @@ func write(_ text: String, size: CGFloat, weight: NSFont.Weight, colour: NSColor
     let w = s.size().width
     s.draw(at: NSPoint(x: centre.map { $0 - w / 2 } ?? x, y: top(fromTop) - s.size().height))
 }
-write("FG IPsec Client", size: 22, weight: .semibold, colour: rgb(0xffffff), centre: nil, x: 32, fromTop: 26)
+write("GateLink VPN", size: 22, weight: .semibold, colour: rgb(0xffffff), centre: nil, x: 32, fromTop: 26)
 write("VPN FOR FORTIGATE IPSEC", size: 9.5, weight: .medium, colour: rgb(0x8fb4ff), centre: nil, x: 33, fromTop: 56,
       spacing: 1.6)
 write("DRAG TO INSTALL", size: 9.5, weight: .semibold, colour: rgb(0xc9dbff), centre: (from + to) / 2,

@@ -18,26 +18,27 @@ fn main() {
 
 #[cfg(target_os = "macos")]
 fn run() -> Result<(), String> {
-    use fgipsec_core::engine::HelperLauncher;
-    use fgipsec_core::net::{DnsName, Port, Secret, Transport};
-    use fgipsec_core::protocol::{
+    use gatelinkvpn_core::engine::HelperLauncher;
+    use gatelinkvpn_core::net::{DnsName, Port, Secret, Transport};
+    use gatelinkvpn_core::protocol::{
         BackendEvent, CertDer, ClientAuth, EapIdentity, GatewayAuth, Routes, TrustAnchors,
     };
-    use fgipsec_core::session::{Control, Event, Sink};
+    use gatelinkvpn_core::session::{Control, Event, Sink};
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
 
     let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
     let need = |n: &str| var(n).ok_or(format!("{n} is not set"));
-    let mut req = fgipsec_core::protocol::sample_request();
+    let mut req = gatelinkvpn_core::protocol::sample_request();
     req.gateway = need("FGT_GATEWAY")?.parse()?;
     let ca = need("GW_CA_FILE")?;
-    let certs: Vec<CertDer> =
-        fgipsec_core::tls::certs_from_blob(&std::fs::read(&ca).map_err(|e| format!("{ca}: {e}"))?)
-            .into_iter()
-            .filter_map(|c| CertDer::new(c.as_ref().to_vec()).ok())
-            .collect();
+    let certs: Vec<CertDer> = gatelinkvpn_core::tls::certs_from_blob(
+        &std::fs::read(&ca).map_err(|e| format!("{ca}: {e}"))?,
+    )
+    .into_iter()
+    .filter_map(|c| CertDer::new(c.as_ref().to_vec()).ok())
+    .collect();
     req.gateway_auth = GatewayAuth::Certificate {
         name: need("GW_CERT_NAME")?.parse()?,
         anchors: TrustAnchors::Pinned(
@@ -90,7 +91,7 @@ fn run() -> Result<(), String> {
         Event::Log(l) => println!("{l}"),
         _ => {}
     });
-    let launcher = fgipsec_platform_macos::launcher::Daemon;
+    let launcher = gatelinkvpn_platform_macos::launcher::Daemon;
     if let Some(missing) = launcher.missing_engine() {
         return Err(missing);
     }

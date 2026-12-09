@@ -5,9 +5,9 @@
 //! loads.
 #![no_main]
 
-use fgipsec_core::config::{self, Config, Kind, Vpn};
-use fgipsec_core::protocol::{BackendRequest, ClientAuth};
-use fgipsec_core::session;
+use gatelinkvpn_core::config::{self, Config, Kind, Vpn};
+use gatelinkvpn_core::protocol::{BackendRequest, ClientAuth};
+use gatelinkvpn_core::session;
 use libfuzzer_sys::fuzz_target;
 use std::sync::OnceLock;
 

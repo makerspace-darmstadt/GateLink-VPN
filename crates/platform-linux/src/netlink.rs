@@ -2,12 +2,12 @@
 //! Kernel network setup over netlink (rtnetlink, smol socket): the xfrm interface, its address, routes and the IPv6
 //! block. Every function takes typed values only and runs one blocking request; no commands, no text parsing.
 
-use fgipsec_core::net::{IfName, Ipv4Net, Ipv6Net, Mtu};
 use futures_util::{
     TryStreamExt,
     future::{Either, select},
     pin_mut,
 };
+use gatelinkvpn_core::net::{IfName, Ipv4Net, Ipv6Net, Mtu};
 use netlink_packet_route::link::{
     InfoData, InfoKind, InfoXfrm, LinkAttribute, LinkInfo, LinkMessage,
 };
@@ -21,7 +21,7 @@ use std::num::NonZeroU32;
 
 /// Routes we add carry this protocol number, so they can always be found again (also after a crash).
 pub const RT_PROTO: u8 = 233;
-pub use fgipsec_core::engine::IF_ID;
+pub use gatelinkvpn_core::engine::IF_ID;
 
 /// A kernel interface index. Only this module makes one, from a lookup or from a link it just created, so it named a
 /// real interface when it was made.
@@ -379,7 +379,7 @@ pub fn purge() -> Result<usize, String> {
 pub fn ensure_free(name: &IfName) -> Result<(), String> {
     match get_link(name)? {
         Some(_) => Err(format!(
-            "interface {name} exists and isn't an FG IPsec Client interface (xfrm, if_id {IF_ID:#x}); choose another interface name"
+            "interface {name} exists and isn't an GateLink VPN interface (xfrm, if_id {IF_ID:#x}); choose another interface name"
         )),
         None => Ok(()),
     }
@@ -427,7 +427,7 @@ mod tests {
     use super::*;
 
     fn ifn() -> IfName {
-        "fgipsectest0".parse().unwrap()
+        "gatelinkvpntest0".parse().unwrap()
     }
 
     #[test]
@@ -471,7 +471,7 @@ mod tests {
         add_dummy_for_tests(&n, Ipv4Addr::new(192, 0, 2, 10), 24).unwrap();
         assert_eq!(purge().unwrap(), 0, "only ours are purged");
         let e = ensure_free(&n).unwrap_err();
-        assert!(e.contains("isn't an FG IPsec Client interface"), "{e}");
+        assert!(e.contains("isn't an GateLink VPN interface"), "{e}");
         assert!(link_index(&n).unwrap().is_some(), "left alone");
         assert!(add_xfrm_link(&n).is_err(), "and not taken over either");
     }
@@ -480,7 +480,7 @@ mod tests {
     #[ignore]
     fn route_to_finds_the_path_and_host_route_goes_via_it() {
         // a dummy uplink with a default route, like a real machine
-        let up: IfName = "fgipsecup0".parse().unwrap();
+        let up: IfName = "gatelinkvpnup0".parse().unwrap();
         add_dummy_for_tests(&up, Ipv4Addr::new(192, 0, 2, 10), 24).unwrap();
         let ui = link_index(&up).unwrap().unwrap();
         add_route_via(
@@ -501,7 +501,7 @@ mod tests {
     fn route_to6_finds_the_path_and_host_route_goes_via_it() {
         // an uplink without IPv4: a default route to the router's link-local address, as a router advertisement
         // sets it up
-        let up: IfName = "fgipsecup0".parse().unwrap();
+        let up: IfName = "gatelinkvpnup0".parse().unwrap();
         add_dummy_for_tests(&up, "2001:db8:1::10".parse::<Ipv6Addr>().unwrap(), 64).unwrap();
         let ui = link_index(&up).unwrap().unwrap();
         let router: Ipv6Addr = "fe80::1".parse().unwrap();

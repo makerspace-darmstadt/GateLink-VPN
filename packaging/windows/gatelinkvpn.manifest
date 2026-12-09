@@ -2,7 +2,7 @@
 <!-- Runs with the rights of whoever starts it (the service is started by the service manager, as the system);
      made for Windows 10 and 11; draws sharp on screens with scaling. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="fgipsec" version="1.0.0.0"/>
+  <assemblyIdentity type="win32" name="gatelinkvpn" version="1.0.0.0"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

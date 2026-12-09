@@ -3,8 +3,8 @@
 
 use crate::charon::{self, ConnParams};
 use crate::vici::{EventName, Vici};
-use fgipsec_core::engine::{Engine, Established};
-use fgipsec_core::net::IfName;
+use gatelinkvpn_core::engine::{Engine, Established};
+use gatelinkvpn_core::net::IfName;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::Child;

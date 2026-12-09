@@ -3,9 +3,9 @@
 # x86_64-pc-windows-gnullvm target; the C runtime parts of the toolchain (libunwind) are linked in, so the
 # programs need no DLL of it. Also wixl (msitools), which makes the installer. From the repository root:
 #
-#     docker build -f packaging/windows/Dockerfile.build -t fgipsec-win-build packaging/windows
-#     docker run --rm -v "$PWD":/src:ro -v fgipsec-win-target:/target -w /src fgipsec-win-build \
-#         cargo build --release --target x86_64-pc-windows-gnullvm -p fgipsec
+#     docker build -f packaging/windows/Dockerfile.build -t gatelinkvpn-win-build packaging/windows
+#     docker run --rm -v "$PWD":/src:ro -v gatelinkvpn-win-target:/target -w /src gatelinkvpn-win-build \
+#         cargo build --release --target x86_64-pc-windows-gnullvm -p gatelinkvpn
 FROM mstorsjo/llvm-mingw:latest
 ARG RUST_VERSION=1.96.0
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH

@@ -14,7 +14,7 @@ use windows_sys::Win32::Security::Credentials::{
     CredWriteW,
 };
 
-const SERVICE: &str = "FG IPsec Client";
+const SERVICE: &str = "GateLink VPN";
 /// What Windows takes as one credential's secret (CRED_MAX_CREDENTIAL_BLOB_SIZE).
 const MAX: usize = 5 * 512;
 pub struct CredentialStore;

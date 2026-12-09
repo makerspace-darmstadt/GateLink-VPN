@@ -3,12 +3,12 @@
 //! Wintun adapter it creates and gives it the virtual addresses; we add the MTU, the routes and the DNS rule.
 
 use crate::session::{self, bdbg, blog, status};
-use fgipsec_core::engine::TunnelOpts;
-use fgipsec_core::protocol::{BackendEvent, BackendRequest};
-use fgipsec_platform_windows::tunnel::Tunnel;
-use fgipsec_platform_windows::{dns, route};
-use fgipsec_strongswan::StrongswanEngine;
-use fgipsec_strongswan::charon::{self, ConnParams};
+use gatelinkvpn_core::engine::TunnelOpts;
+use gatelinkvpn_core::protocol::{BackendEvent, BackendRequest};
+use gatelinkvpn_platform_windows::tunnel::Tunnel;
+use gatelinkvpn_platform_windows::{dns, route};
+use gatelinkvpn_strongswan::StrongswanEngine;
+use gatelinkvpn_strongswan::charon::{self, ConnParams};
 use std::time::Duration;
 
 pub fn run_privileged(r: &BackendRequest) -> Result<(), String> {

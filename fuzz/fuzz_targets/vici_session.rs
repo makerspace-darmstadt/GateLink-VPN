@@ -4,10 +4,10 @@
 //! events. Covers the length framing, packet decoding and every message shape, in the order the backend uses them.
 #![no_main]
 
-use fgipsec_strongswan::charon::{self, ConnParams};
-use fgipsec_core::net::{DhGroup, Port, Secret};
-use fgipsec_core::protocol::{ClientAuth, EapIdentity, GatewayAuth};
-use fgipsec_strongswan::vici::{EventName, Vici};
+use gatelinkvpn_strongswan::charon::{self, ConnParams};
+use gatelinkvpn_core::net::{DhGroup, Port, Secret};
+use gatelinkvpn_core::protocol::{ClientAuth, EapIdentity, GatewayAuth};
+use gatelinkvpn_strongswan::vici::{EventName, Vici};
 use libfuzzer_sys::fuzz_target;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -21,7 +21,7 @@ fn params() -> ConnParams {
         gateway: "vpn.example.com".parse().unwrap(),
         backups: vec![],
         ike_port: Port::new(500).unwrap(),
-        transport: fgipsec_core::net::Transport::Udp,
+        transport: gatelinkvpn_core::net::Transport::Udp,
         ike_proposals: vec1::vec1!["aes128-sha1".parse().unwrap()],
         dh_groups: vec1::vec1![DhGroup::Ecp384],
         kems: vec![],

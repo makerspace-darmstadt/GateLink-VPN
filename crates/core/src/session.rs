@@ -1025,7 +1025,8 @@ mod tests {
         let cfg = Config::default();
         let mut p = cfg.profiles[0].clone();
         p.fg().gateway = Some("vpn.example.com".parse().unwrap());
-        let file = std::env::temp_dir().join(format!("fgipsec-ca-test-{}.pem", std::process::id()));
+        let file =
+            std::env::temp_dir().join(format!("gatelinkvpn-ca-test-{}.pem", std::process::id()));
         let set = |p: &mut Profile| {
             p.fg().gateway_auth.ca_file = Some(file.to_str().unwrap().parse().unwrap())
         };

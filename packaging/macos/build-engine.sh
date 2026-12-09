@@ -19,6 +19,6 @@ for arch in ${ARCHS:-arm64 x86_64}; do
     echo "== strongSwan ($arch)"
     stage=$ROOT/target/strongswan-macos/stage-$arch
     rm -rf "$stage"
-    ARCH=$arch DESTDIR=$stage sh third_party/strongswan/build-macos.sh /opt/fgipsec | tail -1
+    ARCH=$arch DESTDIR=$stage sh third_party/strongswan/build-macos.sh /opt/gatelinkvpn | tail -1
     echo "$SOURCES" > "$stage/sources.sha256"
 done

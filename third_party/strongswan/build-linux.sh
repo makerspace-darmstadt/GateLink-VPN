@@ -5,12 +5,12 @@
 #
 #     sh /path/to/third_party/strongswan/build-linux.sh /path/to/third_party/strongswan <DESTDIR>
 #
-# Needs a C toolchain, make, pkg-config, patch and the OpenSSL headers. The result is under <DESTDIR>/usr/lib/fgipsec
+# Needs a C toolchain, make, pkg-config, patch and the OpenSSL headers. The result is under <DESTDIR>/usr/lib/gatelinkvpn
 # (charon and its libraries and plugins); nothing is installed outside that prefix.
 set -eu
 ours=$1
 dest=$2
-prefix=/usr/lib/fgipsec
+prefix=/usr/lib/gatelinkvpn
 
 for p in "$ours"/patches/*.patch; do
     [ -e "$p" ] || continue
@@ -20,7 +20,7 @@ done
 
 ./configure --prefix="$prefix" --sysconfdir="$prefix/etc" --libexecdir="$prefix" \
     --with-ipsecdir="$prefix" --with-ipseclibdir="$prefix/lib" --with-plugindir="$prefix/plugins" \
-    --with-piddir=/run/fgipsec --with-resolv-conf=/run/fgipsec/resolv.conf \
+    --with-piddir=/run/gatelinkvpn --with-resolv-conf=/run/gatelinkvpn/resolv.conf \
     --disable-defaults --enable-charon --enable-ikev2 --enable-vici \
     --enable-random --enable-nonce --enable-openssl --enable-ml --enable-kdf \
     --enable-kernel-netlink --enable-kernel-libipsec --enable-socket-default --enable-resolve \

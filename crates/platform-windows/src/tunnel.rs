@@ -7,8 +7,8 @@
 use crate::block::Refuse6;
 use crate::dns::Rule;
 use crate::route::{self, Kept, Luid};
-use fgipsec_core::engine::{Established, TunnelDevice, TunnelOpts};
-use fgipsec_core::net::{Ipv4Net, Ipv6Net};
+use gatelinkvpn_core::engine::{Established, TunnelDevice, TunnelOpts};
+use gatelinkvpn_core::net::{Ipv4Net, Ipv6Net};
 use std::net::{IpAddr, Ipv4Addr};
 
 pub struct Tunnel {

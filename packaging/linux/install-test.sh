@@ -13,24 +13,24 @@ echo "== $PRETTY_NAME"
 if command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends ./dist/fgipsec_*_"$(dpkg --print-architecture)".deb >/dev/null
-    dpkg -s fgipsec | grep -E '^(Package|Version|Status):'
+    apt-get install -y -qq --no-install-recommends ./dist/gatelinkvpn_*_"$(dpkg --print-architecture)".deb >/dev/null
+    dpkg -s gatelinkvpn | grep -E '^(Package|Version|Status):'
 else
-    dnf install -y -q --setopt=install_weak_deps=False ./dist/fgipsec-*."$(uname -m)".rpm >/dev/null
-    rpm -q fgipsec
+    dnf install -y -q --setopt=install_weak_deps=False ./dist/gatelinkvpn-*."$(uname -m)".rpm >/dev/null
+    rpm -q gatelinkvpn
 fi
 
 fail=0
-for f in /usr/bin/fgipsec /usr/lib/fgipsec/charon /usr/lib/fgipsec/lib/* /usr/lib/fgipsec/plugins/*; do
+for f in /usr/bin/gatelinkvpn /usr/lib/gatelinkvpn/charon /usr/lib/gatelinkvpn/lib/* /usr/lib/gatelinkvpn/plugins/*; do
     if ldd "$f" 2>&1 | grep -q "not found"; then
         echo "MISSING LIBRARY for $f:"
         ldd "$f" | grep "not found"
         fail=1
     fi
 done
-echo "files: $(find /usr/lib/fgipsec -type f | wc -l) under /usr/lib/fgipsec, $(du -sh /usr/lib/fgipsec | cut -f1)"
+echo "files: $(find /usr/lib/gatelinkvpn -type f | wc -l) under /usr/lib/gatelinkvpn, $(du -sh /usr/lib/gatelinkvpn | cut -f1)"
 
-echo "app: $(fgipsec --version)"
+echo "app: $(gatelinkvpn --version)"
 
 # charon loads every plugin the helper asks for: start it with the helper's plugin list and read its own log
 conf=$(mktemp)
@@ -45,9 +45,9 @@ charon {
 }
 EOF
 # charon's control socket lives in the helper's run directory
-mkdir -p /run/fgipsec
-STRONGSWAN_CONF=$conf /usr/lib/fgipsec/charon --version
-log=$(STRONGSWAN_CONF=$conf timeout 5 /usr/lib/fgipsec/charon 2>&1 || true)
+mkdir -p /run/gatelinkvpn
+STRONGSWAN_CONF=$conf /usr/lib/gatelinkvpn/charon --version
+log=$(STRONGSWAN_CONF=$conf timeout 5 /usr/lib/gatelinkvpn/charon 2>&1 || true)
 echo "$log" | grep "loaded plugins" || { echo "charon did not report its plugins:"; echo "$log" | tail -5; fail=1; }
 if echo "$log" | grep "failed to load"; then
     fail=1
@@ -56,9 +56,9 @@ for p in ml kernel-libipsec socket-tcpencap vici fgattr eap-mschapv2 constraints
     echo "$log" | grep "loaded plugins" | grep -qw "$p" || { echo "plugin $p not loaded"; fail=1; }
 done
 
-grep -q 'org.fgipsec.helper' /usr/share/polkit-1/actions/org.fgipsec.helper.policy
+grep -q 'de.makerspace-darmstadt.gatelinkvpn.helper' /usr/share/polkit-1/actions/de.makerspace-darmstadt.gatelinkvpn.helper.policy
 command -v pkexec >/dev/null || { echo "pkexec is not installed"; fail=1; }
 command -v ip >/dev/null || { echo "ip is not installed"; fail=1; }
-[ -f /usr/share/applications/fgipsec.desktop ] || { echo "no desktop file"; fail=1; }
+[ -f /usr/share/applications/gatelinkvpn.desktop ] || { echo "no desktop file"; fail=1; }
 
 [ "$fail" = 0 ] && echo "RESULT $ID $VERSION_ID: ok" || { echo "RESULT $ID $VERSION_ID: FAILED"; exit 1; }

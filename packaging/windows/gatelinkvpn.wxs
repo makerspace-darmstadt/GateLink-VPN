@@ -2,35 +2,35 @@
 <!-- The installer (MSI), made with wixl by packaging/windows/build.sh from the files it puts into "stage".
      For all users of the PC; needs an administrator. It registers the service (the system account, started
      with Windows) and starts it; an uninstall stops and removes it. The service's own data
-     (C:\ProgramData\fgipsec: its log, the run directory) and the Wintun driver stay after an uninstall, as do
+     (C:\ProgramData\gatelinkvpn: its log, the run directory) and the Wintun driver stay after an uninstall, as do
      every user's connections and saved passwords.
      UpgradeCode never changes: by it a newer version finds and replaces the installed one. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="FG IPsec Client" Language="1033" Version="$(var.Version)"
+  <Product Id="*" Name="GateLink VPN" Language="1033" Version="$(var.Version)"
            Manufacturer="$(var.Manufacturer)" UpgradeCode="49D1E002-9086-4C77-9FD3-8FC813AE2A61">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description="FortiGate IPsec VPN client"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer version of FG IPsec Client is installed already."/>
-    <Media Id="1" Cabinet="fgipsec.cab" EmbedCab="yes"/>
-    <Icon Id="fgipsec.ico" SourceFile="fgipsec.ico"/>
-    <Property Id="ARPPRODUCTICON" Value="fgipsec.ico"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of GateLink VPN is installed already."/>
+    <Media Id="1" Cabinet="gatelinkvpn.cab" EmbedCab="yes"/>
+    <Icon Id="gatelinkvpn.ico" SourceFile="gatelinkvpn.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="gatelinkvpn.ico"/>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramMenuFolder"/>
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="INSTALLDIR" Name="FG IPsec Client">
+        <Directory Id="INSTALLDIR" Name="GateLink VPN">
           <Component Id="App" Guid="832A2DE4-9614-4B49-AD56-57DB9EB2D60D" Win64="yes">
-            <File Id="fgipsec.exe" Source="stage/fgipsec.exe" KeyPath="yes">
-              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="FG IPsec Client"
-                        WorkingDirectory="INSTALLDIR" Icon="fgipsec.ico" Advertise="yes"/>
+            <File Id="gatelinkvpn.exe" Source="stage/gatelinkvpn.exe" KeyPath="yes">
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="GateLink VPN"
+                        WorkingDirectory="INSTALLDIR" Icon="gatelinkvpn.ico" Advertise="yes"/>
             </File>
             <!-- the name Windows shows on the app's notifications (crates/gui/src/notify.rs uses this id) -->
-            <RegistryValue Root="HKLM" Key="SOFTWARE\Classes\AppUserModelId\org.fgipsec.app"
-                           Name="DisplayName" Type="string" Value="FG IPsec Client"/>
-            <ServiceInstall Id="Service" Name="fgipsec" DisplayName="FG IPsec Client"
-                            Description="Sets up the VPN tunnel for the FG IPsec Client app."
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Classes\AppUserModelId\de.makerspace-darmstadt.gatelinkvpn"
+                           Name="DisplayName" Type="string" Value="GateLink VPN"/>
+            <ServiceInstall Id="Service" Name="gatelinkvpn" DisplayName="GateLink VPN"
+                            Description="Sets up the VPN tunnel for the GateLink VPN app."
                             Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="--service"/>
-            <ServiceControl Id="ServiceControl" Name="fgipsec" Start="install" Stop="both"
+            <ServiceControl Id="ServiceControl" Name="gatelinkvpn" Start="install" Stop="both"
                             Remove="uninstall" Wait="yes"/>
           </Component>
           <Directory Id="StrongswanDir" Name="strongswan">
@@ -66,7 +66,7 @@
       </Directory>
     </Directory>
 
-    <Feature Id="Main" Title="FG IPsec Client" Level="1">
+    <Feature Id="Main" Title="GateLink VPN" Level="1">
       <ComponentRef Id="App"/>
       <ComponentRef Id="Strongswan"/>
       <ComponentRef Id="Wintun"/>

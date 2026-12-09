@@ -2,9 +2,9 @@
 //! One VPN session with the engine running: connect, set up the tunnel, wait, tear down. Also the helper's output:
 //! status events and log lines on stdout.
 
-use fgipsec_core::engine::{Engine, Established, TunnelDevice, TunnelOpts};
-use fgipsec_core::net::{Ipv4Net, Ipv6Net};
-use fgipsec_core::protocol::BackendEvent;
+use gatelinkvpn_core::engine::{Engine, Established, TunnelDevice, TunnelOpts};
+use gatelinkvpn_core::net::{Ipv4Net, Ipv6Net};
+use gatelinkvpn_core::protocol::BackendEvent;
 use std::io::Write;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -395,7 +395,7 @@ mod tests {
         fn routes(&self) -> &[Ipv4Net] {
             &self.routes
         }
-        fn routes6(&self) -> &[fgipsec_core::net::Ipv6Net] {
+        fn routes6(&self) -> &[gatelinkvpn_core::net::Ipv6Net] {
             &[]
         }
         fn full_tunnel(&self) -> bool {
@@ -408,8 +408,8 @@ mod tests {
 
     fn opts() -> TunnelOpts {
         TunnelOpts {
-            ifname: "fgipsec0".parse().unwrap(),
-            mtu: fgipsec_core::net::Mtu::try_from(1400).unwrap(),
+            ifname: "gatelinkvpn0".parse().unwrap(),
+            mtu: gatelinkvpn_core::net::Mtu::try_from(1400).unwrap(),
             routes: None,
             routes6: None,
             block_ipv6: true,
@@ -477,7 +477,7 @@ mod tests {
             split_include: vec![],
             dns: vec![],
             dns_domains: vec![],
-            v6: fgipsec_core::engine::Established6 {
+            v6: gatelinkvpn_core::engine::Established6 {
                 vip: vip6.then(|| "fd00:134::10".parse().unwrap()),
                 remote_ts: ts6.iter().map(|t| t.parse().unwrap()).collect(),
                 split_include: vec![],

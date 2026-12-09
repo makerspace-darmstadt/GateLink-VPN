@@ -2,8 +2,8 @@
 //! The seams between the portable connection logic and what differs per system: the IKE engine, the tunnel device
 //! and the way the unprivileged app reaches its privileged helper.
 //!
-//! One implementation of each exists so far: strongSwan (`fgipsec-strongswan`), the Linux XFRM interface and the
-//! `pkexec` launcher (`fgipsec-platform-linux`). The helper's session logic is written against these traits, so
+//! One implementation of each exists so far: strongSwan (`gatelinkvpn-strongswan`), the Linux XFRM interface and the
+//! `pkexec` launcher (`gatelinkvpn-platform-linux`). The helper's session logic is written against these traits, so
 //! macOS and Windows add implementations, not a second copy of that logic.
 
 use crate::net::{DnsName, IfName, Ipv4Net, Ipv6Net, Mtu};
@@ -284,7 +284,7 @@ mod tests {
 
     fn opts() -> TunnelOpts {
         TunnelOpts {
-            ifname: "fgipsec0".parse().unwrap(),
+            ifname: "gatelinkvpn0".parse().unwrap(),
             mtu: Mtu::try_from(1400).unwrap(),
             routes: None,
             routes6: None,

@@ -1,5 +1,5 @@
 [package]
-name = "fgipsec-platform-linux"
+name = "gatelinkvpn-platform-linux"
 description = "Linux plumbing: XFRM interface, routes, systemd-resolved, crash cleanup, privilege drop, pkexec launcher"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-fgipsec-core.workspace = true
-fgipsec-strongswan.workspace = true
+gatelinkvpn-core.workspace = true
+gatelinkvpn-strongswan.workspace = true
 async-io = "2.6.0"
 futures-util = "0.3.34"
 libc.workspace = true

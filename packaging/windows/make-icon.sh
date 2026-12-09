@@ -1,18 +1,18 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Make packaging/windows/fgipsec.ico from the app's icon (crates/gui/assets/fgipsec-256.png): the sizes Windows
+# Make packaging/windows/gatelinkvpn.ico from the app's icon (crates/gui/assets/gatelinkvpn-256.png): the sizes Windows
 # asks for, each stored as PNG. The result is in the repository; run this only after the drawing changed.
 # Run from the repository root, on macOS (sips resizes).
 set -eu
 ROOT=$(pwd)
-SRC=$ROOT/crates/gui/assets/fgipsec-256.png
+SRC=$ROOT/crates/gui/assets/gatelinkvpn-256.png
 [ -f "$SRC" ] || { echo "run from the repository root" >&2; exit 1; }
 WORK=$ROOT/target/icon-windows
 rm -rf "$WORK"; mkdir -p "$WORK"
 for size in 16 24 32 48 64 256; do
     sips -z $size $size "$SRC" --out "$WORK/$size.png" >/dev/null
 done
-python3 - "$WORK" "$ROOT/packaging/windows/fgipsec.ico" <<'PY'
+python3 - "$WORK" "$ROOT/packaging/windows/gatelinkvpn.ico" <<'PY'
 import struct, sys
 work, out = sys.argv[1], sys.argv[2]
 sizes = [16, 24, 32, 48, 64, 256]
@@ -25,4 +25,4 @@ for s, img in zip(sizes, images):
     body += img
 open(out, "wb").write(head + body)
 PY
-ls -l "$ROOT/packaging/windows/fgipsec.ico"
+ls -l "$ROOT/packaging/windows/gatelinkvpn.ico"

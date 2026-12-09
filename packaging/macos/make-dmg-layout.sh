@@ -9,12 +9,12 @@
 #
 # Needs the Xcode command line tools (swift) and Finder: it mounts a scratch disk image named like the real one
 # and has Finder arrange its window, so macOS may ask once whether this terminal may control Finder. No disk
-# named "FG IPsec Client" may be mounted while it runs.
+# named "GateLink VPN" may be mounted while it runs.
 set -eu
 ROOT=$(pwd)
 D=$ROOT/packaging/macos/dmg
 [ -f "$D/background.swift" ] || { echo "run from the repository root" >&2; exit 1; }
-NAME="FG IPsec Client"
+NAME="GateLink VPN"
 [ ! -e "/Volumes/$NAME" ] || { echo "eject the disk \"$NAME\" first" >&2; exit 1; }
 WORK=$ROOT/target/dmg-layout
 rm -rf "$WORK"; mkdir -p "$WORK"

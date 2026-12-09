@@ -3,7 +3,7 @@
 //! value (what a profile file, a request line and the editor rely on).
 #![no_main]
 
-use fgipsec_core::net::*;
+use gatelinkvpn_core::net::*;
 use libfuzzer_sys::fuzz_target;
 use std::str::FromStr;
 

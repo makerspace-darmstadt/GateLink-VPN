@@ -254,7 +254,7 @@ tun_device_t *tun_device_create(const char *name_tmpl)
 		free(this);
 		return NULL;
 	}
-	this->adapter = WintunCreateAdapter(L"fgipsec", L"fgipsec", &adapter_guid);
+	this->adapter = WintunCreateAdapter(L"gatelinkvpn", L"gatelinkvpn", &adapter_guid);
 	if (!this->adapter)
 	{
 		DBG1(DBG_LIB, "creating Wintun adapter failed: 0x%08lx (administrator rights needed)", GetLastError());

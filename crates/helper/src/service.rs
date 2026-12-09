@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The helper as a Windows service: `fgipsec --service`, started by the service manager as the system. It
+//! The helper as a Windows service: `gatelinkvpn --service`, started by the service manager as the system. It
 //! listens on a named pipe; for every connection it checks who is calling, then runs one session as a child
-//! process (`fgipsec --backend`) and carries the pipe's data to and from that process, so the session code is
+//! process (`gatelinkvpn --backend`) and carries the pipe's data to and from that process, so the session code is
 //! the same as on Linux. If the child dies without tearing down, the service removes what it left: charon with
 //! its adapter, the gateway's route, the DNS rule. It does the same when it starts, which is at boot: a rule
 //! that sends every name to a VPN that is gone would leave the PC without name resolution.
 //!
-//! Started from a console by an administrator (`fgipsec --service`), it runs the same loop without the service
+//! Started from a console by an administrator (`gatelinkvpn --service`), it runs the same loop without the service
 //! manager, for development.
 
-use fgipsec_core::protocol::BackendEvent;
-use fgipsec_platform_windows::pipe::{self, Listener, Pipe};
-use fgipsec_platform_windows::{dns, route};
-use fgipsec_strongswan::{charon, winsys};
+use gatelinkvpn_core::protocol::BackendEvent;
+use gatelinkvpn_platform_windows::pipe::{self, Listener, Pipe};
+use gatelinkvpn_platform_windows::{dns, route};
+use gatelinkvpn_strongswan::{charon, winsys};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
@@ -30,7 +30,7 @@ use windows_sys::Win32::System::Services::{
 };
 
 /// The service's name in the service manager (the installer registers it under this name).
-pub const NAME: &str = "fgipsec";
+pub const NAME: &str = "gatelinkvpn";
 /// How long a session gets to tear down when the service is stopped.
 const TEARDOWN: Duration = Duration::from_secs(8);
 
@@ -47,7 +47,7 @@ fn log_file() -> PathBuf {
 
 /// A line in the service's log, a file only the system and administrators can open.
 fn log(m: String) {
-    eprintln!("fgipsec service: {m}");
+    eprintln!("gatelinkvpn service: {m}");
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -63,7 +63,7 @@ fn log(m: String) {
 
 fn refuse(pipe: &Pipe, why: &str) {
     let ev = BackendEvent::Error {
-        message: fgipsec_core::diag(
+        message: gatelinkvpn_core::diag(
             "error",
             "the VPN service refused the request",
             why,
@@ -210,7 +210,7 @@ fn serve(pipe: Arc<Pipe>) {
 /// Listen and serve until the service is stopped.
 fn run() -> i32 {
     if let Err(e) = winsys::private_dir(Path::new(charon::RUN_DIR)) {
-        eprintln!("fgipsec service: {e}");
+        eprintln!("gatelinkvpn service: {e}");
         return 1;
     }
     // a session that died while no service was running (a crash, a power cut)
@@ -304,7 +304,7 @@ unsafe extern "system" fn service_entry(_argc: u32, _argv: *mut *mut u16) {
     report(SERVICE_STOPPED, code as u32);
 }
 
-/// Entry point for `fgipsec --service`.
+/// Entry point for `gatelinkvpn --service`.
 pub fn service_main() -> i32 {
     let mut name = wide(NAME);
     let table = [
@@ -325,11 +325,11 @@ pub fn service_main() -> i32 {
     match unsafe { GetLastError() } {
         // not started by the service manager: an administrator's console, for development
         ERROR_FAILED_SERVICE_CONTROLLER_CONNECT => {
-            eprintln!("fgipsec service: not started as a service: serving from this console");
+            eprintln!("gatelinkvpn service: not started as a service: serving from this console");
             run()
         }
         e => {
-            eprintln!("fgipsec service: Windows error {e}");
+            eprintln!("gatelinkvpn service: Windows error {e}");
             1
         }
     }
@@ -341,18 +341,18 @@ mod tests {
 
     #[test]
     fn only_programs_from_the_services_own_folder_are_served() {
-        let service = Path::new(r"C:\Program Files\FG IPsec Client\fgipsec.exe");
+        let service = Path::new(r"C:\Program Files\GateLink VPN\gatelinkvpn.exe");
         assert!(installed_program(service, service));
         assert!(installed_program(
-            Path::new(r"c:\program files\fg ipsec client\FGIPSEC.EXE"),
+            Path::new(r"c:\program files\gatelink vpn\GATELINKVPN.EXE"),
             service
         ));
         assert!(!installed_program(
-            Path::new(r"C:\Users\x\Downloads\fgipsec.exe"),
+            Path::new(r"C:\Users\x\Downloads\gatelinkvpn.exe"),
             service
         ));
         assert!(!installed_program(
-            Path::new(r"C:\Program Files\FG IPsec Client\sub\fgipsec.exe"),
+            Path::new(r"C:\Program Files\GateLink VPN\sub\gatelinkvpn.exe"),
             service
         ));
     }

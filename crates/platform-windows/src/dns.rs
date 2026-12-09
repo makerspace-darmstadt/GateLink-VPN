@@ -3,7 +3,7 @@
 //! domains, or every name when all traffic goes through the VPN, to the VPN's DNS servers. The rule is a
 //! registry key the DNS client reads; it is removed when the session ends and, after a crash, at the next start.
 
-use fgipsec_core::net::DnsName;
+use gatelinkvpn_core::net::DnsName;
 use std::ffi::OsStr;
 use std::net::IpAddr;
 use std::os::windows::ffi::OsStrExt;
@@ -107,7 +107,7 @@ impl Rule {
                     key,
                     "Comment",
                     REG_SZ,
-                    &bytes(&wide("FG IPsec Client (removed when the VPN ends)")),
+                    &bytes(&wide("GateLink VPN (removed when the VPN ends)")),
                 )
             });
         // SAFETY: our key, closed once

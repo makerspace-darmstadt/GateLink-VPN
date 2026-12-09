@@ -39,7 +39,7 @@ const QUIT: &str = "quit";
 #[cfg(target_os = "macos")]
 const UNINSTALL: &str = "uninstall";
 #[cfg(target_os = "macos")]
-const UNINSTALL_TEXT: &str = "Uninstall FG IPsec Client…";
+const UNINSTALL_TEXT: &str = "Uninstall GateLink VPN…";
 
 pub struct Tray {
     icon: TrayIcon,
@@ -58,20 +58,20 @@ pub struct Tray {
 fn app_menu() -> Option<Menu> {
     use tray_icon::menu::Submenu;
     let app = Submenu::with_items(
-        "FG IPsec Client",
+        "GateLink VPN",
         true,
         &[
-            &PredefinedMenuItem::about(Some("About FG IPsec Client"), None),
+            &PredefinedMenuItem::about(Some("About GateLink VPN"), None),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id(UNINSTALL, UNINSTALL_TEXT, true, None),
             &PredefinedMenuItem::separator(),
             &PredefinedMenuItem::services(None),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::hide(Some("Hide FG IPsec Client")),
+            &PredefinedMenuItem::hide(Some("Hide GateLink VPN")),
             &PredefinedMenuItem::hide_others(None),
             &PredefinedMenuItem::show_all(None),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::quit(Some("Quit FG IPsec Client")),
+            &PredefinedMenuItem::quit(Some("Quit GateLink VPN")),
         ],
     )
     .ok()?;
@@ -84,14 +84,14 @@ impl Tray {
     /// Put the icon up. Call on the main thread, once the event loop runs. None where there is no tray to put
     /// it in (a Linux desktop without one, no session bus): the app works without.
     pub fn new(ctx: &egui::Context) -> Option<Self> {
-        let line = MenuItem::new("FG IPsec Client", false, None);
+        let line = MenuItem::new("GateLink VPN", false, None);
         let action = MenuItem::with_id(TOGGLE, "Connect", true, None);
         let menu = Menu::new();
         menu.append_items(&[
             &line,
             &PredefinedMenuItem::separator(),
             &action,
-            &MenuItem::with_id(SHOW, "Open FG IPsec Client", true, None),
+            &MenuItem::with_id(SHOW, "Open GateLink VPN", true, None),
             &PredefinedMenuItem::separator(),
         ])
         .ok()?;
@@ -102,7 +102,7 @@ impl Tray {
             .ok()?;
         let builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("FG IPsec Client");
+            .with_tooltip("GateLink VPN");
         // macOS draws menu bar icons in one colour that fits the bar (a "template")
         #[cfg(target_os = "macos")]
         let builder = builder.with_icon_templated(image(false)?);
@@ -183,7 +183,7 @@ impl Tray {
 /// The icon for a tunnel that is `up` or not.
 fn image(up: bool) -> Option<Icon> {
     let app =
-        eframe::icon_data::from_png_bytes(include_bytes!("../assets/fgipsec-256.png")).ok()?;
+        eframe::icon_data::from_png_bytes(include_bytes!("../assets/gatelinkvpn-256.png")).ok()?;
     let px = Pixels {
         rgba: app.rgba,
         width: app.width as usize,
@@ -303,8 +303,8 @@ mod tests {
     use super::*;
 
     fn app_icon() -> Pixels {
-        let i =
-            eframe::icon_data::from_png_bytes(include_bytes!("../assets/fgipsec-256.png")).unwrap();
+        let i = eframe::icon_data::from_png_bytes(include_bytes!("../assets/gatelinkvpn-256.png"))
+            .unwrap();
         Pixels {
             rgba: i.rgba,
             width: i.width as usize,

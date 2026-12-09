@@ -13,12 +13,12 @@ use std::os::fd::RawFd;
 use std::os::unix::fs::MetadataExt;
 
 /// The socket the daemon listens on. Outside the run directory, which only root may enter.
-pub const SOCKET: &str = "/var/run/fgipsec.sock";
+pub const SOCKET: &str = "/var/run/gatelinkvpn.sock";
 /// The app's code signing identifier.
-pub const APP_ID: &str = "org.fgipsec.app";
+pub const APP_ID: &str = "de.makerspace-darmstadt.gatelinkvpn";
 /// The Apple developer team that signs release builds; unset in development builds, which then check the user
 /// only and say so in the log.
-pub const TEAM_ID: Option<&str> = option_env!("FGIPSEC_TEAM_ID");
+pub const TEAM_ID: Option<&str> = option_env!("GATELINKVPN_TEAM_ID");
 
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {

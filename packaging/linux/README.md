@@ -1,7 +1,7 @@
 # Linux packages
 
-One package, `fgipsec`, as deb and rpm. It holds the app (`/usr/bin/fgipsec`), the strongSwan it ships
-(`/usr/lib/fgipsec`: charon, its libraries and plugins, built by `third_party/strongswan/build-linux.sh`), the
+One package, `gatelinkvpn`, as deb and rpm. It holds the app (`/usr/bin/gatelinkvpn`), the strongSwan it ships
+(`/usr/lib/gatelinkvpn`: charon, its libraries and plugins, built by `third_party/strongswan/build-linux.sh`), the
 desktop entry, the icon and the polkit action for the helper.
 
 What goes in and what it depends on is in `crates/gui/Cargo.toml` (`[package.metadata.deb]` and
@@ -40,4 +40,4 @@ rebuilds. Not RHEL 9 (glibc 2.34): that needs a second build on an older base.
 |---|---|
 | `build.sh` | builds strongSwan and the app, then both packages |
 | `install-test.sh` | the check above |
-| `org.fgipsec.helper.policy` | polkit action for `pkexec /usr/bin/fgipsec`: an administrator's password every time |
+| `de.makerspace-darmstadt.gatelinkvpn.helper.policy` | polkit action for `pkexec /usr/bin/gatelinkvpn`: an administrator's password every time |

@@ -57,7 +57,7 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     write!(
         s,
-        "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nUser-Agent: fgipsec\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nUser-Agent: gatelinkvpn\r\n\r\n"
     )
     .map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
@@ -429,7 +429,7 @@ fn https_request(
 mod tests {
     use super::*;
 
-    /// Against a real server: `LAB_TLS=host:port cargo test -p fgipsec-core lab_tls -- --ignored --nocapture`.
+    /// Against a real server: `LAB_TLS=host:port cargo test -p gatelinkvpn-core lab_tls -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs a server named in LAB_TLS"]
     fn lab_tls_key_exchange() {

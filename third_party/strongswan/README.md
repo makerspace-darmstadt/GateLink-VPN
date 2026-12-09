@@ -8,15 +8,15 @@ C code this project adds to strongSwan. None of it is IKE or ESP.
 | `plugins/socket-tcpencap/` | carries IKE and ESP in one TCP stream (RFC 9329); needs `kernel-libipsec` | in use on Linux and macOS for TCP profiles |
 | `patches/0001-…` | `kernel-libipsec`: setting `install_routes = no`, so the helper owns the routes | applied by the build |
 | `patches/0002-…` | plugin loader: setting `plugin_dir`, so a strongSwan that was moved (the macOS app bundle) finds its plugins | applied by the build; set on macOS only |
-| `build-linux.sh` | builds the pinned strongSwan with the patches and plugins into `/usr/lib/fgipsec` | used by the test image and the packages (`packaging/linux`) |
+| `build-linux.sh` | builds the pinned strongSwan with the patches and plugins into `/usr/lib/gatelinkvpn` | used by the test image and the packages (`packaging/linux`) |
 | `build-macos.sh` | the same for macOS into `target/strongswan-macos/root` (or a prefix given as argument; `ARCH` picks the processor), with `kernel-pfroute` and `kernel-libipsec`; uses the OpenSSL from `../openssl/build-macos.sh` if built, else Homebrew's | development, lab tests and the app bundle (`packaging/macos/bundle.sh`) |
 | `../openssl/build-macos.sh` | builds the pinned OpenSSL 3.5 (libcrypto and the legacy module) for macOS 14 and later into `target/openssl-macos/<arch>` (`ARCH`: arm64 or x86_64) | the app bundle |
-| `Dockerfile` | test image `fgipsec-engine` from that build | lab tests |
+| `Dockerfile` | test image `gatelinkvpn-engine` from that build | lab tests |
 
 Build the test image from the repository root:
 
 ```bash
-docker build -f third_party/strongswan/Dockerfile -t fgipsec-engine third_party/strongswan
+docker build -f third_party/strongswan/Dockerfile -t gatelinkvpn-engine third_party/strongswan
 ```
 
 Our plugins are compiled with warnings as errors against the configured source tree. The tarball's SHA-256 is pinned

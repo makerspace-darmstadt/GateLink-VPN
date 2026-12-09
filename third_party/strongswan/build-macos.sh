@@ -77,9 +77,9 @@ if ! command -v pkg-config >/dev/null; then
     export PKG_CONFIG="$work/pkg-config"
 fi
 
-# /var/run/fgipsec: the helper's run directory (unix socket paths are limited to 103 bytes on macOS)
+# /var/run/gatelinkvpn: the helper's run directory (unix socket paths are limited to 103 bytes on macOS)
 # shellcheck disable=SC2086
-./configure $cross CC="cc -arch $ARCH" --prefix="$prefix" --sysconfdir="$prefix/etc" --with-piddir=/var/run/fgipsec \
+./configure $cross CC="cc -arch $ARCH" --prefix="$prefix" --sysconfdir="$prefix/etc" --with-piddir=/var/run/gatelinkvpn \
     --disable-defaults --enable-charon --enable-ikev2 --enable-vici \
     --enable-random --enable-nonce --enable-openssl --enable-ml --enable-kdf \
     --enable-kernel-pfroute --enable-kernel-libipsec --enable-socket-default \

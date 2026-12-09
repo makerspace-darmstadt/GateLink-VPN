@@ -3,8 +3,8 @@
 //! GUI parses back into a banner (`Diag::parse`).
 #![no_main]
 
-use fgipsec_core::diag::Diag;
-use fgipsec_core::protocol::BackendEvent;
+use gatelinkvpn_core::diag::Diag;
+use gatelinkvpn_core::protocol::BackendEvent;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|line: &str| {

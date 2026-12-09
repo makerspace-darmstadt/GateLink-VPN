@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build the Linux packages into dist/: fgipsec_<version>_<arch>.deb and fgipsec-<version>.<arch>.rpm, each with the
+# Build the Linux packages into dist/: gatelinkvpn_<version>_<arch>.deb and gatelinkvpn-<version>.<arch>.rpm, each with the
 # app and the strongSwan it ships (third_party/strongswan). Run from the repository root in the build container:
 #
 #     docker run --rm -v "$PWD:/src" -w /src rust:1.96.0-bookworm sh packaging/linux/build.sh
@@ -36,8 +36,8 @@ tar xjf "$tarball" -C "$work"
 cp "$work/strongswan-$version/COPYING" "$stage/strongswan-COPYING"
 cp "$work/strongswan-$version/LICENSE" "$stage/strongswan-LICENSE"
 
-cargo build --release --locked -p fgipsec
+cargo build --release --locked -p gatelinkvpn
 mkdir -p dist
-cargo deb -p fgipsec --no-build -o dist/
+cargo deb -p gatelinkvpn --no-build -o dist/
 cargo generate-rpm -p crates/gui -o dist/
 (cd dist && sha256sum -- *.deb *.rpm > SHA256SUMS && cat SHA256SUMS)

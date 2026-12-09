@@ -165,7 +165,7 @@ fn private_dir_one(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `dir` and its parent (`…\fgipsec\run` under the program data folder), both private as `private_dir_one`
+/// `dir` and its parent (`…\gatelinkvpn\run` under the program data folder), both private as `private_dir_one`
 /// makes them.
 pub fn private_dir(dir: &Path) -> Result<(), String> {
     if let Some(parent) = dir.parent() {

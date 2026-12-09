@@ -8,7 +8,7 @@ use objc2_foundation::{NSFileManager, NSString, NSURL};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 /// The property list's file name in the bundle.
-pub const PLIST: &str = "org.fgipsec.helper.plist";
+pub const PLIST: &str = "de.makerspace-darmstadt.gatelinkvpn.helper.plist";
 
 /// Where the helper stands with the system.
 #[derive(Debug, PartialEq)]
@@ -133,19 +133,19 @@ mod tests {
     #[test]
     fn an_app_in_a_trash_folder_is_recognised() {
         for p in [
-            "/Users/a/.Trash/FG IPsec Client.app/Contents/MacOS/fgipsec",
-            "/Volumes/Data/.Trashes/501/FG IPsec Client.app/Contents/MacOS/fgipsec",
+            "/Users/a/.Trash/GateLink VPN.app/Contents/MacOS/gatelinkvpn",
+            "/Volumes/Data/.Trashes/501/GateLink VPN.app/Contents/MacOS/gatelinkvpn",
         ] {
             assert!(in_trash(Path::new(p)), "{p}");
         }
         for p in [
-            "/Applications/FG IPsec Client.app/Contents/MacOS/fgipsec",
-            "/Users/a/Trash/FG IPsec Client.app/Contents/MacOS/fgipsec",
+            "/Applications/GateLink VPN.app/Contents/MacOS/gatelinkvpn",
+            "/Users/a/Trash/GateLink VPN.app/Contents/MacOS/gatelinkvpn",
         ] {
             assert!(!in_trash(Path::new(p)), "{p}");
         }
         assert_eq!(
-            bundle_of(Path::new("/Applications/X.app/Contents/MacOS/fgipsec")),
+            bundle_of(Path::new("/Applications/X.app/Contents/MacOS/gatelinkvpn")),
             Some(Path::new("/Applications/X.app"))
         );
     }

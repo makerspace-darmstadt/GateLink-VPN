@@ -1,5 +1,5 @@
 [package]
-name = "fgipsec-platform-macos"
+name = "gatelinkvpn-platform-macos"
 description = "macOS plumbing: address and routes on the engine's utun device, IPv6 block, DNS through SystemConfiguration"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-fgipsec-core.workspace = true
-fgipsec-strongswan.workspace = true
+gatelinkvpn-core.workspace = true
+gatelinkvpn-strongswan.workspace = true
 core-foundation = "0.10"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSFileManager", "NSURL"] }
@@ -17,7 +17,7 @@ libc.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-fgipsec-core = { workspace = true, features = ["testing"] }
+gatelinkvpn-core = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

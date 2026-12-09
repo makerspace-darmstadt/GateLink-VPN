@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows joins when the core builds there (Phase 4)
+        # Windows is cross-built: the job "windows" below
         os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -41,13 +41,29 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # the entry point the fuzz targets in fuzz/ build against
       - name: cargo clippy (fuzzing feature)
-        run: cargo clippy --locked -p fgipsec-strongswan --all-targets --features fuzzing -- -D warnings
+        run: cargo clippy --locked -p gatelinkvpn-strongswan --all-targets --features fuzzing -- -D warnings
       - name: cargo test
         run: cargo test --locked --workspace
       - name: cargo doc
         run: cargo doc --locked --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+
+  # Windows is cross-built in a container, as the installer is (packaging/windows/build.sh): the lints for that
+  # target. The tests are not run: that needs a Windows machine.
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -q -f packaging/windows/Dockerfile.build -t gatelinkvpn-win-build packaging/windows
+      - name: cargo clippy
+        run: >-
+          docker run --rm -v "$PWD":/src:ro -w /src gatelinkvpn-win-build
+          cargo clippy --locked --workspace --all-targets --target x86_64-pc-windows-gnullvm -- -D warnings
 
   typos:
     runs-on: ubuntu-24.04

@@ -5,8 +5,8 @@
 
 use crate::netlink::{self, IfIndex};
 use crate::resolved;
-use fgipsec_core::engine::{Established, TunnelDevice, TunnelOpts};
-use fgipsec_core::net::{IfName, Ipv4Net, Ipv6Net};
+use gatelinkvpn_core::engine::{Established, TunnelDevice, TunnelOpts};
+use gatelinkvpn_core::net::{IfName, Ipv4Net, Ipv6Net};
 use std::net::IpAddr;
 
 #[derive(Debug, PartialEq)]
@@ -243,7 +243,7 @@ impl TunnelDevice for Tunnel {
 mod tests {
     //! Real kernel tests in a throwaway network namespace: run with `scripts/netns-test.sh`.
     use super::*;
-    use fgipsec_core::net::{IfName, Mtu};
+    use gatelinkvpn_core::net::{IfName, Mtu};
     use std::net::{Ipv4Addr, Ipv6Addr};
 
     fn est(remote_ts: &[&str]) -> Established {
@@ -260,7 +260,7 @@ mod tests {
 
     fn opts(routes: Option<Vec<Ipv4Net>>) -> TunnelOpts {
         TunnelOpts {
-            ifname: "fgipsectest0".parse().unwrap(),
+            ifname: "gatelinkvpntest0".parse().unwrap(),
             mtu: Mtu::try_from(1400).unwrap(),
             // as the profile's choices: the gateway's, all traffic, or a list without IPv6 networks
             routes6: routes.as_ref().map(|r| {
@@ -290,13 +290,13 @@ mod tests {
         assert!(!t.full);
         assert_eq!(t.routes.len(), 2);
         assert!(
-            netlink::link_index(&"fgipsectest0".parse().unwrap())
+            netlink::link_index(&"gatelinkvpntest0".parse().unwrap())
                 .unwrap()
                 .is_some()
         );
         t.down(&quiet);
         assert!(
-            netlink::link_index(&"fgipsectest0".parse().unwrap())
+            netlink::link_index(&"gatelinkvpntest0".parse().unwrap())
                 .unwrap()
                 .is_none()
         );
@@ -307,7 +307,7 @@ mod tests {
     #[ignore]
     fn full_tunnel_keeps_gateway_route_and_blocks_ipv6() {
         // uplink with a default route, as on a real machine
-        let up: IfName = "fgipsecup0".parse().unwrap();
+        let up: IfName = "gatelinkvpnup0".parse().unwrap();
         netlink::add_dummy_for_tests(&up, Ipv4Addr::new(192, 0, 2, 10), 24).unwrap();
         let ui = netlink::link_index(&up).unwrap().unwrap();
         netlink::add_route_via(
@@ -342,7 +342,7 @@ mod tests {
 
     /// An uplink without IPv4 and a gateway behind NAT64. Returns the uplink, the router and the gateway.
     fn nat64() -> (IfIndex, Ipv6Addr, Ipv6Addr) {
-        let up: IfName = "fgipsecup0".parse().unwrap();
+        let up: IfName = "gatelinkvpnup0".parse().unwrap();
         netlink::add_dummy_for_tests(&up, "2001:db8:1::10".parse::<Ipv6Addr>().unwrap(), 64)
             .unwrap();
         let ui = netlink::link_index(&up).unwrap().unwrap();
@@ -424,7 +424,7 @@ mod tests {
     #[ignore]
     fn existing_route_to_the_gateway_is_used_and_left_alone() {
         // e.g. left behind by another VPN client: full tunnel must still work, and not delete it afterwards
-        let up: IfName = "fgipsecup0".parse().unwrap();
+        let up: IfName = "gatelinkvpnup0".parse().unwrap();
         netlink::add_dummy_for_tests(&up, Ipv4Addr::new(192, 0, 2, 10), 24).unwrap();
         let ui = netlink::link_index(&up).unwrap().unwrap();
         netlink::add_route_via(
@@ -465,7 +465,7 @@ mod tests {
         );
         t.down(&quiet);
         assert!(
-            netlink::link_index(&"fgipsectest0".parse().unwrap())
+            netlink::link_index(&"gatelinkvpntest0".parse().unwrap())
                 .unwrap()
                 .is_none(),
             "interface removed again"

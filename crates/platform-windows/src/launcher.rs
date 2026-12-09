@@ -4,10 +4,10 @@
 //! with the helper's stdin and stdout on Linux.
 
 use crate::pipe::{self, Pipe};
-use fgipsec_core::engine::HelperLauncher;
-use fgipsec_core::protocol::BackendRequest;
-use fgipsec_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump};
-use fgipsec_strongswan::charon;
+use gatelinkvpn_core::engine::HelperLauncher;
+use gatelinkvpn_core::protocol::BackendRequest;
+use gatelinkvpn_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump};
+use gatelinkvpn_strongswan::charon;
 use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,11 +15,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub struct Service;
 
 fn not_running() -> String {
-    fgipsec_core::diag(
+    gatelinkvpn_core::diag(
         "error",
         "the VPN service isn't running",
         "it sets up the tunnel with system rights; the app itself has none",
-        "start the service \"FG IPsec Client\" (Services, or restart the PC); if it isn't there, reinstall the app",
+        "start the service \"GateLink VPN\" (Services, or restart the PC); if it isn't there, reinstall the app",
     )
 }
 
@@ -77,7 +77,7 @@ pub fn run_at(
     };
     // the request carries the password: it goes to the system's service only
     if !pipe.owned_by_system()? {
-        return Err(fgipsec_core::diag(
+        return Err(gatelinkvpn_core::diag(
             "error",
             "the VPN service's channel belongs to another program",
             "something other than the service answers on its pipe; nothing was sent to it",

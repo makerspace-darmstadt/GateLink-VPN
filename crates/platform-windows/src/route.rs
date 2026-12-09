@@ -3,8 +3,8 @@
 //! charon. The one route that doesn't (the gateway's own, on the physical adapter, when everything goes through
 //! the VPN) is remembered in a file so that the next start can remove it after a crash.
 
-use fgipsec_core::net::{Ipv4Net, Ipv6Net, Mtu};
-use fgipsec_strongswan::charon::RUN_DIR;
+use gatelinkvpn_core::net::{Ipv4Net, Ipv6Net, Mtu};
+use gatelinkvpn_strongswan::charon::RUN_DIR;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, ERROR_OBJECT_ALREADY_EXISTS, NO_ERROR};

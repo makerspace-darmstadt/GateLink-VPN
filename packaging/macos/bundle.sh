@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build "FG IPsec Client.app": the app (which is also the helper daemon), the helper's LaunchDaemon property
+# Build "GateLink VPN.app": the app (which is also the helper daemon), the helper's LaunchDaemon property
 # list, and strongSwan with OpenSSL, moved into the bundle. Run from the repository root:
 #
 #     sh packaging/macos/bundle.sh
@@ -13,26 +13,28 @@
 #                                                          which then serves only the app signed by that team
 #     NOTARY_PROFILE=<name>                                notarize with this notarytool keychain profile
 #                                                          (xcrun notarytool store-credentials <name>), staple,
-#                                                          and make dist/FG-IPsec-Client-<version>.dmg
+#                                                          and make dist/GateLink-VPN-<version>.dmg
+#     NOTARY_KEYCHAIN=<path>                               the keychain that holds the profile, when it is not
+#                                                          the login keychain (the release workflow)
 #
 #     ARCHS="arm64 x86_64"                                 the processors the app runs on (this is the default:
 #                                                          a universal app for Apple silicon and Intel)
 #
 # Needs: OpenSSL and strongSwan built for every processor (sh packaging/macos/build-engine.sh), the Rust
 # target of every processor (rustup target add x86_64-apple-darwin), Xcode command line tools.
-# Result: dist/FG IPsec Client.app
+# Result: dist/GateLink VPN.app
 # A library that needs a newer macOS than the app claims (Homebrew's OpenSSL does) stops a build with IDENTITY.
 set -eu
 ROOT=$(pwd)
 [ -f "$ROOT/packaging/macos/bundle.sh" ] || { echo "run from the repository root" >&2; exit 1; }
-APP_ID=org.fgipsec.app
-NAME="FG IPsec Client"
+APP_ID=de.makerspace-darmstadt.gatelinkvpn
+NAME="GateLink VPN"
 MINOS=${MACOSX_DEPLOYMENT_TARGET:-14.0}
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 ARCHS=${ARCHS:-arm64 x86_64}
-stage() { echo "$ROOT/target/strongswan-macos/stage-$1/opt/fgipsec"; }
+stage() { echo "$ROOT/target/strongswan-macos/stage-$1/opt/gatelinkvpn"; }
 rust_target() { case "$1" in arm64) echo aarch64-apple-darwin ;; *) echo "$1-apple-darwin" ;; esac; }
-PREFIX_LIB=/opt/fgipsec/lib/ipsec
+PREFIX_LIB=/opt/gatelinkvpn/lib/ipsec
 APP="$ROOT/dist/$NAME.app"
 IDENTITY=${IDENTITY:-}
 SOURCES=$(sh packaging/macos/engine-sources.sh)
@@ -54,11 +56,11 @@ BINS=
 for a in $ARCHS; do
     t=$(rust_target "$a")
     if [ -n "$TEAM" ]; then
-        MACOSX_DEPLOYMENT_TARGET=$MINOS FGIPSEC_TEAM_ID=$TEAM cargo build --release -p fgipsec --target "$t"
+        MACOSX_DEPLOYMENT_TARGET=$MINOS GATELINKVPN_TEAM_ID=$TEAM cargo build --release -p gatelinkvpn --target "$t"
     else
-        MACOSX_DEPLOYMENT_TARGET=$MINOS cargo build --release -p fgipsec --target "$t"
+        MACOSX_DEPLOYMENT_TARGET=$MINOS cargo build --release -p gatelinkvpn --target "$t"
     fi
-    BINS="$BINS target/$t/release/fgipsec"
+    BINS="$BINS target/$t/release/gatelinkvpn"
 done
 
 rm -rf "$APP"
@@ -67,9 +69,9 @@ SW="$C/Resources/strongswan"
 mkdir -p "$C/MacOS" "$C/Resources" "$C/Library/LaunchDaemons"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@MINOS@/$MINOS/g" packaging/macos/Info.plist > "$C/Info.plist"
 # shellcheck disable=SC2086
-lipo -create -output "$C/MacOS/fgipsec" $BINS
+lipo -create -output "$C/MacOS/gatelinkvpn" $BINS
 cp packaging/macos/AppIcon.icns "$C/Resources/AppIcon.icns"
-cp packaging/macos/org.fgipsec.helper.bundle.plist "$C/Library/LaunchDaemons/org.fgipsec.helper.plist"
+cp packaging/macos/de.makerspace-darmstadt.gatelinkvpn.helper.bundle.plist "$C/Library/LaunchDaemons/de.makerspace-darmstadt.gatelinkvpn.helper.plist"
 
 echo "== licences"
 # the app's, and those of what it carries: from the sources the engine was built from
@@ -138,7 +140,7 @@ left=$(for f in "$SW/libexec/ipsec/charon" "$SW"/lib/ipsec/*.dylib "$SW"/lib/ips
 [ -z "$left" ] || { echo "libraries outside the bundle are still referenced:" >&2; echo "$left" >&2; exit 1; }
 # a library built for a newer macOS than the app claims would fail to load there
 newer=
-for f in "$C/MacOS/fgipsec" "$SW/libexec/ipsec/charon" "$SW"/lib/ipsec/*.dylib "$SW"/lib/ipsec/plugins/*.so "$SW"/lib/ipsec/ossl-modules/*.dylib; do
+for f in "$C/MacOS/gatelinkvpn" "$SW/libexec/ipsec/charon" "$SW"/lib/ipsec/*.dylib "$SW"/lib/ipsec/plugins/*.so "$SW"/lib/ipsec/ossl-modules/*.dylib; do
     # the highest of the file's processors
     min=$(otool -l "$f" | awk '/LC_BUILD_VERSION/{b=1} b && /minos/{print $2; b=0}' | sort -V | tail -1)
     if [ "$(printf '%s\n%s\n' "$min" "$MINOS" | sort -V | tail -1)" != "$MINOS" ]; then
@@ -159,7 +161,7 @@ else
 fi
 # inside out: libraries and plugins, charon, then the bundle with its main executable
 for f in "$SW"/lib/ipsec/plugins/*.so "$SW"/lib/ipsec/ossl-modules/*.dylib "$SW"/lib/ipsec/*.dylib; do sign "$f"; done
-sign --identifier org.fgipsec.charon "$SW/libexec/ipsec/charon"
+sign --identifier de.makerspace-darmstadt.gatelinkvpn.charon "$SW/libexec/ipsec/charon"
 sign --identifier "$APP_ID" "$APP"
 codesign --verify --strict --deep "$APP"
 codesign -dv "$APP" 2>&1 | grep -E "Identifier|TeamIdentifier|flags"
@@ -169,15 +171,15 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
     echo "== notarization"
     ZIP="$ROOT/dist/notarize.zip"
     ditto -c -k --keepParent "$APP" "$ZIP"
-    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" ${NOTARY_KEYCHAIN:+--keychain "$NOTARY_KEYCHAIN"} --wait
     rm -f "$ZIP"
     xcrun stapler staple "$APP"
     spctl --assess --type execute -v "$APP"
-    DMG="$ROOT/dist/FG-IPsec-Client-$VERSION.dmg"
+    DMG="$ROOT/dist/GateLink-VPN-$VERSION.dmg"
     # the app, a link to Applications and the window's layout
     sh packaging/macos/dmg.sh "$APP" "$DMG"
     sign "$DMG"
-    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" ${NOTARY_KEYCHAIN:+--keychain "$NOTARY_KEYCHAIN"} --wait
     xcrun stapler staple "$DMG"
     echo "built: $DMG"
 fi

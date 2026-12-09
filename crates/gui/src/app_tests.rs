@@ -22,7 +22,7 @@ impl TempConfig {
         static N: AtomicUsize = AtomicUsize::new(0);
         let lock = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let n = N.fetch_add(1, Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("fgipsec-test-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gatelinkvpn-test-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         // SAFETY: tests touching the environment hold ENV
         unsafe {
@@ -1044,7 +1044,7 @@ fn backend_events_drive_the_status() {
     assert_eq!(app.state, State::Negotiating);
     let ip = Ipv4Addr::new(10, 98, 0, 2);
     app.on_backend(BackendEvent::TunnelUp {
-        ifname: "fgipsec0".parse().unwrap(),
+        ifname: "gatelinkvpn0".parse().unwrap(),
         ip,
         ip6: Some("fd00:98::2".parse().unwrap()),
         routes: vec!["10.10.0.0/16".parse().unwrap()],
@@ -1341,7 +1341,7 @@ fn an_older_file_format_counts_as_a_change_until_saved() {
 #[test]
 fn window_icon_decodes() {
     let icon =
-        eframe::icon_data::from_png_bytes(include_bytes!("../assets/fgipsec-256.png")).unwrap();
+        eframe::icon_data::from_png_bytes(include_bytes!("../assets/gatelinkvpn-256.png")).unwrap();
     assert_eq!((icon.width, icon.height), (256, 256));
 }
 
@@ -1863,7 +1863,7 @@ fn editor_labels(app: &mut App) -> Vec<String> {
         .collect()
 }
 
-/// The test certificates of `fgipsec_core::clientcert`.
+/// The test certificates of `gatelinkvpn_core::clientcert`.
 fn client_file(name: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../core/testdata/client")

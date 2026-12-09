@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Lab check for the engine and the tunnel device without pkexec, systemd and the GUI around them: start charon,
 //! negotiate with a real gateway, print what it assigned, optionally bring the tunnel up and ping through it,
-//! disconnect. Linux and macOS, as root (it uses /run/fgipsec, on macOS /var/run/fgipsec); Windows, as
-//! administrator (C:\ProgramData\fgipsec\run).
+//! disconnect. Linux and macOS, as root (it uses /run/gatelinkvpn, on macOS /var/run/gatelinkvpn); Windows, as
+//! administrator (C:\ProgramData\gatelinkvpn\run).
 //!
 //!   probe <charon binary>
 //!
@@ -48,17 +48,17 @@ fn main() {
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod probe {
-    use fgipsec_core::engine::{Engine, Established, TunnelDevice, TunnelOpts};
-    use fgipsec_core::net::{DhGroup, Host, IfName, Kem, Mtu, Port, Secret, Transport};
-    use fgipsec_core::protocol::{CertDer, ClientAuth, EapIdentity, GatewayAuth, TrustAnchors};
+    use gatelinkvpn_core::engine::{Engine, Established, TunnelDevice, TunnelOpts};
+    use gatelinkvpn_core::net::{DhGroup, Host, IfName, Kem, Mtu, Port, Secret, Transport};
+    use gatelinkvpn_core::protocol::{CertDer, ClientAuth, EapIdentity, GatewayAuth, TrustAnchors};
     #[cfg(target_os = "linux")]
-    use fgipsec_platform_linux::tunnel::Tunnel;
+    use gatelinkvpn_platform_linux::tunnel::Tunnel;
     #[cfg(target_os = "macos")]
-    use fgipsec_platform_macos::tunnel::Tunnel;
+    use gatelinkvpn_platform_macos::tunnel::Tunnel;
     #[cfg(windows)]
-    use fgipsec_platform_windows::tunnel::Tunnel;
-    use fgipsec_strongswan::StrongswanEngine;
-    use fgipsec_strongswan::charon::{self, ConnParams};
+    use gatelinkvpn_platform_windows::tunnel::Tunnel;
+    use gatelinkvpn_strongswan::StrongswanEngine;
+    use gatelinkvpn_strongswan::charon::{self, ConnParams};
     use std::time::Duration;
     use vec1::Vec1;
 
@@ -91,7 +91,7 @@ mod probe {
             None => {
                 let name = match (var("GW_CERT_NAME"), &gateway) {
                     (Some(n), _) => n.parse()?,
-                    (None, Host::Name(n)) => fgipsec_core::net::CertName::for_host(n),
+                    (None, Host::Name(n)) => gatelinkvpn_core::net::CertName::for_host(n),
                     (None, Host::Ip(_)) => {
                         return Err("GW_CERT_NAME is needed for an IP address".into());
                     }
@@ -100,7 +100,7 @@ mod probe {
                     None => TrustAnchors::System,
                     Some(file) => {
                         let data = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
-                        let certs = fgipsec_core::tls::certs_from_blob(&data)
+                        let certs = gatelinkvpn_core::tls::certs_from_blob(&data)
                             .into_iter()
                             .filter_map(|c| CertDer::new(c.as_ref().to_vec()).ok())
                             .collect();
@@ -114,7 +114,7 @@ mod probe {
             }
         };
         let ppk = match std::env::var("PPK_ID") {
-            Ok(id) if !id.is_empty() => Some(fgipsec_core::protocol::PpkRequest {
+            Ok(id) if !id.is_empty() => Some(gatelinkvpn_core::protocol::PpkRequest {
                 id: id.parse()?,
                 secret: Secret::new(std::env::var("PPK_SECRET").unwrap_or_default())
                     .map_err(|_| "PPK_SECRET is empty")?,
@@ -123,11 +123,11 @@ mod probe {
             _ => None,
         };
         let backups = var("FGT_BACKUPS")
-            .map(|l| fgipsec_core::net::Host::parse_list(&l))
+            .map(|l| gatelinkvpn_core::net::Host::parse_list(&l))
             .transpose()?
             .unwrap_or_default()
             .into_iter()
-            .map(|gateway| fgipsec_core::protocol::BackupGateway {
+            .map(|gateway| gatelinkvpn_core::protocol::BackupGateway {
                 gateway,
                 cert_name: None,
             })
@@ -152,7 +152,7 @@ mod probe {
             auth: match var("CLIENT_CERT") {
                 Some(cert) => {
                     let key = var("CLIENT_KEY");
-                    let (cert, key) = fgipsec_core::clientcert::load_to_connect(
+                    let (cert, key) = gatelinkvpn_core::clientcert::load_to_connect(
                         cert.as_ref(),
                         key.as_ref().map(|k| k.as_ref()),
                         &var("CLIENT_PASSPHRASE").unwrap_or_default(),
@@ -212,16 +212,16 @@ mod probe {
         let (routes, routes6) = match var("ROUTES").as_deref() {
             None => (None, None),
             Some("full") => (
-                Some(vec![fgipsec_core::net::Ipv4Net::ALL]),
-                Some(vec![fgipsec_core::net::Ipv6Net::ALL]),
+                Some(vec![gatelinkvpn_core::net::Ipv4Net::ALL]),
+                Some(vec![gatelinkvpn_core::net::Ipv6Net::ALL]),
             ),
             Some(list) => {
-                let (v4, v6) = fgipsec_core::net::parse_networks(list)?;
+                let (v4, v6) = gatelinkvpn_core::net::parse_networks(list)?;
                 (Some(v4), Some(v6))
             }
         };
         let own_dns = var("OWN_DNS")
-            .map(|l| fgipsec_core::config::Network::parse_dns_servers(&l))
+            .map(|l| gatelinkvpn_core::config::Network::parse_dns_servers(&l))
             .transpose()?
             .unwrap_or_default();
         let opts = TunnelOpts {
@@ -236,14 +236,14 @@ mod probe {
             // the profile's domains and the gateway's, as the helper's session merges them
             dns_domains: est.match_domains(
                 &var("DNS_DOMAINS")
-                    .map(|l| fgipsec_core::net::DnsName::parse_list(&l))
+                    .map(|l| gatelinkvpn_core::net::DnsName::parse_list(&l))
                     .transpose()?
                     .unwrap_or_default(),
             ),
         };
         // what the helper's session does around the device: its warnings, and the profile's DNS servers in the
         // place of the gateway's
-        for w in fgipsec_helper::session::override_warnings(est, &opts) {
+        for w in gatelinkvpn_helper::session::override_warnings(est, &opts) {
             println!("{w}");
         }
         let (hosts, hosts6) = est.dns_hosts(&opts);
@@ -274,7 +274,8 @@ mod probe {
             Tunnel::attach(&log)?
         };
         let result = tun.configure(est, &opts, &log).and_then(|()| {
-            for w in fgipsec_helper::session::dns_warnings(est, &opts, tun.routes(), tun.routes6())
+            for w in
+                gatelinkvpn_helper::session::dns_warnings(est, &opts, tun.routes(), tun.routes6())
             {
                 println!("{w}");
             }
@@ -367,16 +368,16 @@ mod probe {
         let _lock = {
             let lock = charon::lock()?;
             let stale = charon::kill_stale();
-            let routes = fgipsec_platform_macos::route::purge();
+            let routes = gatelinkvpn_platform_macos::route::purge();
             println!("CLEANUP stale charon={stale} routes={routes}");
             lock
         };
         #[cfg(windows)]
         let _lock = {
             let lock = charon::lock()?;
-            let stale = fgipsec_strongswan::charon::kill_stale();
-            let routes = fgipsec_platform_windows::route::purge();
-            let dns = fgipsec_platform_windows::dns::remove();
+            let stale = gatelinkvpn_strongswan::charon::kill_stale();
+            let routes = gatelinkvpn_platform_windows::route::purge();
+            let dns = gatelinkvpn_platform_windows::dns::remove();
             println!("CLEANUP stale charon={stale} routes={routes} dns rule={dns}");
             lock
         };

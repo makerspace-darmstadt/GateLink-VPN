@@ -1214,9 +1214,9 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str, help: Option<&str>) -> eg
     .inner
 }
 
-/// The app icon: two arches on a blue square, as assets/fgipsec.svg.
+/// The app icon: two arches on a blue square, as assets/gatelinkvpn.svg.
 pub fn logo(ui: &mut Ui, size: f32) -> egui::Response {
-    // assets/fgipsec.svg: a 512 box with the square at 32..480
+    // assets/gatelinkvpn.svg: a 512 box with the square at 32..480
     const SQUARE_AT: f32 = 32.0;
     const SQUARE: f32 = 448.0;
     const BLUE: Color32 = hex(0x1c71d8);

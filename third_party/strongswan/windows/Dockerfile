@@ -14,11 +14,11 @@ WORKDIR /src
 RUN curl -fsSLO https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz \
  && echo "${OPENSSL_SHA256}  openssl-${OPENSSL_VERSION}.tar.gz" | sha256sum -c - \
  && tar xzf openssl-${OPENSSL_VERSION}.tar.gz
-# no command line tool, no engines; C:\ProgramData\fgipsec\ssl is where OpenSSL would look for openssl.cnf: the
+# no command line tool, no engines; C:\ProgramData\gatelinkvpn\ssl is where OpenSSL would look for openssl.cnf: the
 # installer creates the parent directory for administrators only, and nothing is put there
 RUN cd openssl-${OPENSSL_VERSION} \
  && ./Configure mingw64 --cross-compile-prefix=${HOST}- --prefix=/opt/win --libdir=lib \
-      '--openssldir=C:\ProgramData\fgipsec\ssl' shared no-tests no-apps no-docs no-engine >/dev/null \
+      '--openssldir=C:\ProgramData\gatelinkvpn\ssl' shared no-tests no-apps no-docs no-engine >/dev/null \
  && make -j"$(nproc)" >/dev/null && make install_sw >/dev/null && ls /opt/win/bin /opt/win/lib
 
 FROM openssl AS strongswan

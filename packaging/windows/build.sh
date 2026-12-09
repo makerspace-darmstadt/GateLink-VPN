@@ -5,7 +5,7 @@
 #
 #     sh packaging/windows/build.sh
 #
-# Result: dist/fgipsec-<version>-x64.msi, next to the packages of the other systems; what is in it stays under
+# Result: dist/gatelinkvpn-<version>-x64.msi, next to the packages of the other systems; what is in it stays under
 # target/windows/stage.
 #
 # WINTUN: path to wintun.dll for amd64 from the official wintun-0.14.1.zip (https://www.wintun.net/); by default
@@ -19,11 +19,11 @@
 #   installer is opened, and SmartScreen may block it.
 set -eu
 ROOT=$(pwd)
-[ -f "$ROOT/packaging/windows/fgipsec.wxs" ] || { echo "run from the repository root" >&2; exit 1; }
+[ -f "$ROOT/packaging/windows/gatelinkvpn.wxs" ] || { echo "run from the repository root" >&2; exit 1; }
 WINTUN=${WINTUN:-$ROOT/third_party/wintun/wintun/bin/amd64/wintun.dll}
 WINTUN_SHA256=e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce
 WINTUN_LICENSE=${WINTUN_LICENSE:-$(dirname "$WINTUN")/../../LICENSE.txt}
-MANUFACTURER=${MANUFACTURER:-FG IPsec Client maintainers}
+MANUFACTURER=${MANUFACTURER:-GateLink VPN maintainers}
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 OUT=$ROOT/target/windows
 STAGE=$OUT/stage
@@ -35,12 +35,15 @@ echo "== strongSwan =="
 docker build -q -f third_party/strongswan/windows/Dockerfile --target pkg -o "$ROOT/target/strongswan-windows" \
     third_party/strongswan >/dev/null
 echo "== program =="
-docker build -q -f packaging/windows/Dockerfile.build -t fgipsec-win-build packaging/windows >/dev/null
-run() { docker run --rm -v "$ROOT":/src -v fgipsec-win-target:/target -v "$HOME/.cargo/registry":/opt/cargo/registry \
-    -w /src fgipsec-win-build "$@"; }
+docker build -q -f packaging/windows/Dockerfile.build -t gatelinkvpn-win-build packaging/windows >/dev/null
+run() { docker run --rm -v "$ROOT":/src -v gatelinkvpn-win-target:/target -v "$HOME/.cargo/registry":/opt/cargo/registry \
+    -w /src gatelinkvpn-win-build "$@"; }
 rm -rf "$OUT"; mkdir -p "$STAGE/strongswan" "$STAGE/licenses" "$ROOT/dist"
-run sh -c 'cargo build --release --locked --target x86_64-pc-windows-gnullvm -p fgipsec 2>&1 | tail -1 &&
-    cp /target/x86_64-pc-windows-gnullvm/release/fgipsec.exe /src/target/windows/stage/'
+run sh -c 'cargo build --release --locked --target x86_64-pc-windows-gnullvm -p gatelinkvpn 2>&1 | tail -1 &&
+    cp /target/x86_64-pc-windows-gnullvm/release/gatelinkvpn.exe /src/target/windows/stage/'
+# what the container wrote belongs to root on Linux; the signing below runs as you
+own() { run chown -R "$(id -u):$(id -g)" "$@"; }
+own /src/target/windows
 
 SW=$ROOT/target/strongswan-windows
 cp "$SW"/*.exe "$SW"/*.dll "$WINTUN" "$STAGE/strongswan/"
@@ -53,19 +56,20 @@ cp third_party/strongswan/README.md "$STAGE/licenses/strongswan-changes.md"
 cp "$WINTUN_LICENSE" "$STAGE/licenses/wintun-LICENSE.txt"
 cp crates/gui/assets/fonts/IBM-Plex-OFL.txt crates/gui/assets/fonts/Lucide-LICENSE.txt \
     crates/gui/assets/fonts/NotoEmoji-OFL.txt "$STAGE/licenses/"
-cp packaging/windows/fgipsec.wxs packaging/windows/fgipsec.ico "$OUT/"
+cp packaging/windows/gatelinkvpn.wxs packaging/windows/gatelinkvpn.ico "$OUT/"
 
 if [ -n "${SIGN:-}" ]; then
     echo "== signing the programs =="
     # ours; wintun.dll keeps its own signature
     # shellcheck disable=SC2086
-    $SIGN "$STAGE/fgipsec.exe" "$STAGE"/strongswan/charon-svc.exe "$STAGE"/strongswan/lib*.dll
+    $SIGN "$STAGE/gatelinkvpn.exe" "$STAGE"/strongswan/charon-svc.exe "$STAGE"/strongswan/lib*.dll
 fi
 
 echo "== installer =="
-MSI=fgipsec-$VERSION-x64.msi
-run sh -c "cd /src/target/windows && wixl -a x64 -D Version='$VERSION' -D Manufacturer='$MANUFACTURER' -o '/src/dist/$MSI' fgipsec.wxs"
-rm "$OUT/fgipsec.wxs" "$OUT/fgipsec.ico"
+MSI=gatelinkvpn-$VERSION-x64.msi
+run sh -c "cd /src/target/windows && wixl -a x64 -D Version='$VERSION' -D Manufacturer='$MANUFACTURER' -o '/src/dist/$MSI' gatelinkvpn.wxs"
+own "/src/dist/$MSI"
+rm "$OUT/gatelinkvpn.wxs" "$OUT/gatelinkvpn.ico"
 if [ -n "${SIGN:-}" ]; then
     echo "== signing the installer =="
     $SIGN "$ROOT/dist/$MSI"

@@ -11,7 +11,7 @@ fn main() {
         return;
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/windows");
-    let (icon, manifest) = (dir.join("fgipsec.ico"), dir.join("fgipsec.manifest"));
+    let (icon, manifest) = (dir.join("gatelinkvpn.ico"), dir.join("gatelinkvpn.manifest"));
     println!("cargo:rerun-if-changed={}", icon.display());
     println!("cargo:rerun-if-changed={}", manifest.display());
     println!("cargo:rerun-if-env-changed=WINDRES");
@@ -41,11 +41,11 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "FG IPsec Client"
-      VALUE "ProductName", "FG IPsec Client"
+      VALUE "FileDescription", "GateLink VPN"
+      VALUE "ProductName", "GateLink VPN"
       VALUE "FileVersion", "{version}"
       VALUE "ProductVersion", "{version}"
-      VALUE "OriginalFilename", "fgipsec.exe"
+      VALUE "OriginalFilename", "gatelinkvpn.exe"
       VALUE "LegalCopyright", "Daniel Herrmann and the Archway VPN authors. GPL-3.0-or-later"
     END
   END
@@ -58,7 +58,7 @@ END
         icon = path(&icon),
         manifest = path(&manifest),
     );
-    let (rc_file, object) = (out.join("fgipsec.rc"), out.join("fgipsec-res.o"));
+    let (rc_file, object) = (out.join("gatelinkvpn.rc"), out.join("gatelinkvpn-res.o"));
     std::fs::write(&rc_file, rc).expect("writing the resource script");
     let windres =
         std::env::var("WINDRES").unwrap_or_else(|_| "x86_64-w64-mingw32-windres".to_string());

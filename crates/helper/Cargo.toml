@@ -1,5 +1,5 @@
 [package]
-name = "fgipsec-helper"
+name = "gatelinkvpn-helper"
 description = "Privileged side: runs the IKE engine and sets up the tunnel (Linux: via pkexec; macOS: as root; Windows: service, later)"
 version.workspace = true
 edition.workspace = true
@@ -7,23 +7,23 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-fgipsec-core.workspace = true
+gatelinkvpn-core.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-fgipsec-strongswan.workspace = true
-fgipsec-platform-linux.workspace = true
+gatelinkvpn-strongswan.workspace = true
+gatelinkvpn-platform-linux.workspace = true
 libc.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-fgipsec-strongswan.workspace = true
-fgipsec-platform-macos.workspace = true
+gatelinkvpn-strongswan.workspace = true
+gatelinkvpn-platform-macos.workspace = true
 libc.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-fgipsec-strongswan.workspace = true
-fgipsec-platform-windows.workspace = true
+gatelinkvpn-strongswan.workspace = true
+gatelinkvpn-platform-windows.workspace = true
 serde_json.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Services"] }
 

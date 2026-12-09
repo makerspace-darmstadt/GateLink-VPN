@@ -14,10 +14,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const DONE_PAGE: &str = "<html><head><title>FG IPsec Client</title></head><body style=\"font-family:sans-serif\">\
-<h3>✔ Signed in</h3><p>You can close this tab. FG IPsec Client continues setting up the connection.</p></body></html>";
-const FAILED_PAGE: &str = "<html><head><title>FG IPsec Client</title></head><body style=\"font-family:sans-serif\">\
-<h3>Sign-in failed</h3><p>You can close this tab. FG IPsec Client shows what went wrong.</p></body></html>";
+const DONE_PAGE: &str = "<html><head><title>GateLink VPN</title></head><body style=\"font-family:sans-serif\">\
+<h3>✔ Signed in</h3><p>You can close this tab. GateLink VPN continues setting up the connection.</p></body></html>";
+const FAILED_PAGE: &str = "<html><head><title>GateLink VPN</title></head><body style=\"font-family:sans-serif\">\
+<h3>Sign-in failed</h3><p>You can close this tab. GateLink VPN shows what went wrong.</p></body></html>";
 
 pub struct SamlResult {
     pub username: String,
@@ -384,9 +384,9 @@ pub fn login(
     Ok(SamlResult { username, token })
 }
 
-/// Open `url` in the browser. FGIPSEC_BROWSER names a program to run instead of the system's browser (a specific browser, or a test harness).
+/// Open `url` in the browser. GATELINKVPN_BROWSER names a program to run instead of the system's browser (a specific browser, or a test harness).
 pub fn open_browser(url: &str, log: &dyn Fn(String)) {
-    let opened = match std::env::var("FGIPSEC_BROWSER") {
+    let opened = match std::env::var("GATELINKVPN_BROWSER") {
         Ok(program) => std::process::Command::new(&program)
             .arg(url)
             .stdout(std::process::Stdio::null())

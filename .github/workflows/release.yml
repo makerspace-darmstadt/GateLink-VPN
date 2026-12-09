@@ -1,0 +1,292 @@
+name: release
+
+# Builds the packages for Linux, macOS and Windows from a version tag, signs and notarizes them, and puts them
+# into a draft release on GitHub together with the sources and checksums. A person looks at the draft and
+# publishes it.
+#
+#     task bump VERSION=1.2.3 && task commit VERSION=1.2.3 && task tag VERSION=1.2.3
+#     git push origin main v1.2.3
+#
+# Started by hand (Actions → release → Run workflow) it is a rehearsal: everything is built, nothing is signed,
+# nothing is released; the packages are attached to the run.
+#
+# What it needs in the repository's settings is described in RELEASING.md.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one release at a time, and never cancelled halfway
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # the tag and the version in Cargo.toml have to agree
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "the tag is $REF_NAME, but Cargo.toml says $version" >&2; exit 1
+          fi
+          if [ "$REF_TYPE" = tag ] && ! grep -q "^## $version " CHANGELOG.md; then
+            echo "CHANGELOG.md has no section for $version" >&2; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    # Debian 12 (glibc 2.36, OpenSSL 3.0): the packages then run on every distro at least that new. Tag plus digest
+    # of the multi-arch index; keep the Rust version in step with rust-toolchain.toml.
+    container:
+      image: docker.io/library/rust:1.96.0-bookworm@sha256:5e2214abe154fe26e39f64488952e5c991eeed1d6d6da7cc8381ae83927f0cfc
+      # for the install test: charon's userspace ESP plugin opens a TUN device when it loads
+      options: --cap-add NET_ADMIN --device /dev/net/tun
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
+        with:
+          tool: cargo-deb@3.8.0,cargo-generate-rpm@0.21.0
+      - name: Build the packages
+        run: sh packaging/linux/build.sh
+      - name: Install the deb and check it
+        run: sh packaging/linux/install-test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 120
+    # the signing keys are only handed to a run that someone approved (see RELEASING.md)
+    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+    env:
+      KEYCHAIN: ${{ github.workspace }}/../release.keychain-db
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the version in rust-toolchain.toml, for both processors
+      - name: Install Rust
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Build OpenSSL and strongSwan
+        run: sh packaging/macos/build-engine.sh
+      # A keychain of its own for this run holds the Developer ID certificate and the notary sign-in. It is the
+      # default keychain while the job runs, because codesign and notarytool look there.
+      - name: Signing keys
+        if: github.ref_type == 'tag'
+        env:
+          CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          work=$(mktemp -d)
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$password" "$KEYCHAIN"
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$work/certificate.p12"
+          security import "$work/certificate.p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN"
+          security default-keychain -d user -s "$KEYCHAIN"
+          printf '%s' "$NOTARY_KEY" > "$work/notary.p8"
+          xcrun notarytool store-credentials release --key "$work/notary.p8" --key-id "$NOTARY_KEY_ID" \
+            --issuer "$NOTARY_ISSUER_ID" --keychain "$KEYCHAIN"
+          rm -rf "$work"
+      - name: Build, sign and notarize
+        if: github.ref_type == 'tag'
+        env:
+          IDENTITY: ${{ vars.MACOS_IDENTITY }}
+          NOTARY_PROFILE: release
+          NOTARY_KEYCHAIN: ${{ env.KEYCHAIN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          : "${IDENTITY:?set the repository variable MACOS_IDENTITY}"
+          sh packaging/macos/bundle.sh
+          # what Gatekeeper says about the result
+          spctl --assess --type open --context context:primary-signature -v "dist/GateLink-VPN-$VERSION.dmg"
+      - name: Build without signing (rehearsal)
+        if: github.ref_type != 'tag'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          sh packaging/macos/bundle.sh
+          tar -C dist -czf "dist/GateLink-VPN-$VERSION-unsigned.app.tar.gz" "GateLink VPN.app"
+      - name: Remove the signing keys
+        if: always() && github.ref_type == 'tag'
+        run: security delete-keychain "$KEYCHAIN" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: |
+            dist/*.dmg
+            dist/*.app.tar.gz
+          if-no-files-found: error
+
+  # cross-built in a container, as on a developer's machine
+  windows:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+    permissions:
+      contents: read
+      id-token: write # the sign-in to Azure without a stored password (OpenID Connect)
+    env:
+      WINTUN_ZIP_SHA256: 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
+      JSIGN_VERSION: "7.6"
+      JSIGN_DEB_SHA256: 0fef4c11fde986d04134bd59d9bb241226170c84fd14c5285811ca27ee0c6dbc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the official archive; build.sh checks the library in it once more
+      - name: Wintun
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/wintun.zip" https://www.wintun.net/builds/wintun-0.14.1.zip
+          echo "$WINTUN_ZIP_SHA256  $RUNNER_TEMP/wintun.zip" | sha256sum -c -
+          mkdir -p third_party/wintun
+          unzip -q "$RUNNER_TEMP/wintun.zip" -d third_party/wintun
+      - name: Jsign
+        if: github.ref_type == 'tag'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/jsign.deb" \
+            "https://github.com/ebourg/jsign/releases/download/$JSIGN_VERSION/jsign_${JSIGN_VERSION}_all.deb"
+          echo "$JSIGN_DEB_SHA256  $RUNNER_TEMP/jsign.deb" | sha256sum -c -
+          sudo apt-get install -y -qq "$RUNNER_TEMP/jsign.deb"
+      - name: Sign in to Azure
+        if: github.ref_type == 'tag'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Build and sign the installer
+        if: github.ref_type == 'tag'
+        env:
+          SIGN: sh packaging/windows/sign.sh
+          MANUFACTURER: ${{ vars.WINDOWS_MANUFACTURER }}
+          TS_ENDPOINT: ${{ vars.TS_ENDPOINT }}
+          TS_ACCOUNT: ${{ vars.TS_ACCOUNT }}
+          TS_PROFILE: ${{ vars.TS_PROFILE }}
+        run: |
+          : "${MANUFACTURER:?set the repository variable WINDOWS_MANUFACTURER}"
+          sh packaging/windows/build.sh
+      - name: Build without signing (rehearsal)
+        if: github.ref_type != 'tag'
+        run: sh packaging/windows/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/*.msi
+          if-no-files-found: error
+
+  # the GNU General Public License asks for the sources where the packages are
+  sources:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh packaging/sources.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sources
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [version, linux, macos, windows, sources]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the draft release
+      id-token: write # sign the statement of where the packages were built
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cd dist
+          for f in "gatelinkvpn_$VERSION-1_arm64.deb" "gatelinkvpn_$VERSION-1_amd64.deb" \
+                   "gatelinkvpn-$VERSION-1.aarch64.rpm" "gatelinkvpn-$VERSION-1.x86_64.rpm" \
+                   "GateLink-VPN-$VERSION.dmg" "gatelinkvpn-$VERSION-x64.msi" \
+                   "gatelinkvpn-$VERSION-source.tar.gz"; do
+            [ -f "$f" ] || { echo "missing: $f" >&2; exit 1; }
+          done
+          rm -f SHA256SUMS
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+      # anyone can check with `gh attestation verify <file> --repo makerspace-darmstadt/GateLink-VPN` that a package was
+      # built by this workflow from this commit
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.dmg
+            dist/*.msi
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # this version's section of the change log, without its heading
+          awk -v v="$VERSION" '
+            /^## / { on = ($2 == v); next }
+            on { print }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --draft --verify-tag --title "GateLink VPN $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" dist/*

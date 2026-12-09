@@ -12,7 +12,7 @@ pub struct SecretServiceStore {
 }
 
 pub(super) fn attrs(profile_id: &str, kind: Option<Kind>) -> HashMap<&str, &str> {
-    let mut a = HashMap::from([("application", "fgipsec"), ("profile", profile_id)]);
+    let mut a = HashMap::from([("application", "gatelinkvpn"), ("profile", profile_id)]);
     if let Some(k) = kind {
         a.insert("kind", k.attr());
     }

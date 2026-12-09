@@ -3,7 +3,7 @@
 //! and the AIA "CA Issuers" URL lookup, both on x509-parser.
 #![no_main]
 
-use fgipsec_core::tls;
+use gatelinkvpn_core::tls;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 OUT = pathlib.Path("THIRD-PARTY-NOTICES.txt")
-APP = "fgipsec"
+APP = "gatelinkvpn"
 TARGETS = [
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
@@ -81,7 +81,7 @@ def build():
         "Third-party notices",
         "===================",
         "",
-        "FG IPsec Client contains the Rust libraries listed below, each under the licence named with it. Where a",
+        "GateLink VPN contains the Rust libraries listed below, each under the licence named with it. Where a",
         "library offers a choice of licences, it is used under one that is compatible with the GNU General Public",
         "License version 3. The licence and notice files of the libraries follow the list; identical texts are",
         "printed once. Written by scripts/third-party-notices.py from Cargo.lock.",

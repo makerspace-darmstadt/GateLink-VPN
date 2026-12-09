@@ -3,7 +3,7 @@
 //! backend deserializes (`Status`, `list-sa`, `ike-updown`, `stats`, `control-log`).
 #![no_main]
 
-use fgipsec_strongswan::{charon, vici};
+use gatelinkvpn_strongswan::{charon, vici};
 use libfuzzer_sys::fuzz_target;
 use serde::Deserialize;
 use std::collections::BTreeMap;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The helper as a LaunchDaemon on macOS: `fgipsec --daemon`, started by launchd as root when the app connects to
+//! The helper as a LaunchDaemon on macOS: `gatelinkvpn --daemon`, started by launchd as root when the app connects to
 //! the helper's socket. For every connection it checks who is calling (`peer`), then runs one session as a child
-//! process (`fgipsec --backend`) with the connection as its stdin and stdout, so the session code is the same as
+//! process (`gatelinkvpn --backend`) with the connection as its stdin and stdout, so the session code is the same as
 //! on Linux. If that child dies without tearing down, the daemon removes what it left: charon and its tunnel
 //! device, the routes that outlive the device. With no session and no caller for a while it exits; launchd starts
 //! it again on the next connection.
@@ -11,9 +11,9 @@
 //! would still be the old program; it notices that its file changed and exits as soon as no session runs, and
 //! launchd starts the new one for the next connection.
 
-use fgipsec_core::protocol::BackendEvent;
-use fgipsec_platform_macos::{peer, route};
-use fgipsec_strongswan::charon;
+use gatelinkvpn_core::protocol::BackendEvent;
+use gatelinkvpn_platform_macos::{peer, route};
+use gatelinkvpn_strongswan::charon;
 use std::ffi::{c_char, c_int};
 use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -50,7 +50,7 @@ fn replaced(exe: &std::path::Path, started: Option<FileId>) -> bool {
 }
 
 fn log(m: String) {
-    eprintln!("fgipsec daemon: {m}");
+    eprintln!("gatelinkvpn daemon: {m}");
 }
 
 /// The listening socket launchd holds for us, or None when launchd didn't start this process.
@@ -74,7 +74,7 @@ fn launchd_listener() -> Option<UnixListener> {
     }
 }
 
-/// The socket made by ourselves: for a daemon started by hand (`sudo fgipsec --daemon`) during development.
+/// The socket made by ourselves: for a daemon started by hand (`sudo gatelinkvpn --daemon`) during development.
 fn own_listener() -> Result<UnixListener, String> {
     let _ = std::fs::remove_file(peer::SOCKET);
     let l = UnixListener::bind(peer::SOCKET).map_err(|e| format!("{}: {e}", peer::SOCKET))?;
@@ -86,7 +86,7 @@ fn own_listener() -> Result<UnixListener, String> {
 
 fn refuse(mut stream: &UnixStream, why: &str) {
     let ev = BackendEvent::Error {
-        message: fgipsec_core::diag(
+        message: gatelinkvpn_core::diag(
             "error",
             "the VPN helper refused the request",
             why,
@@ -102,7 +102,7 @@ fn refuse(mut stream: &UnixStream, why: &str) {
 fn leave_the_trash(listener: &UnixListener) {
     log("the app is in the Trash: refusing requests and removing the helper's registration".into());
     let ev = BackendEvent::Error {
-        message: fgipsec_core::diag(
+        message: gatelinkvpn_core::diag(
             "error",
             "the app is in the Trash",
             "its VPN helper doesn't run from there",
@@ -122,11 +122,14 @@ fn leave_the_trash(listener: &UnixListener) {
         }
     }
     clean_up();
-    if let Err(e) = fgipsec_platform_macos::service::remove() {
+    if let Err(e) = gatelinkvpn_platform_macos::service::remove() {
         // not allowed from here: at least until the next restart, when the system looks for the app again
         log(format!("unregistering: {e}; unloading the helper instead"));
         let _ = Command::new("/bin/launchctl")
-            .args(["bootout", "system/org.fgipsec.helper"])
+            .args([
+                "bootout",
+                "system/de.makerspace-darmstadt.gatelinkvpn.helper",
+            ])
             .env_clear()
             .status();
     }
@@ -189,7 +192,7 @@ fn serve(stream: UnixStream) {
     }
 }
 
-/// Entry point for `fgipsec --daemon`.
+/// Entry point for `gatelinkvpn --daemon`.
 pub fn daemon_main() -> i32 {
     // SAFETY: geteuid has no preconditions; ignoring SIGPIPE needs no handler
     unsafe {
@@ -216,7 +219,8 @@ pub fn daemon_main() -> i32 {
         },
     };
     if on_demand
-        && std::env::current_exe().is_ok_and(|exe| fgipsec_platform_macos::service::in_trash(&exe))
+        && std::env::current_exe()
+            .is_ok_and(|exe| gatelinkvpn_platform_macos::service::in_trash(&exe))
     {
         leave_the_trash(&listener);
         return 0;
@@ -281,7 +285,7 @@ mod tests {
     fn a_replaced_or_removed_program_file_is_noticed() {
         let dir = std::env::temp_dir().join(format!("fgd{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let exe = dir.join("fgipsec");
+        let exe = dir.join("gatelinkvpn");
         std::fs::write(&exe, b"old").unwrap();
         let started = file_id(&exe);
         assert!(started.is_some());

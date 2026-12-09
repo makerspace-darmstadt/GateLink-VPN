@@ -27,9 +27,9 @@ fn main() {
 
 #[cfg(windows)]
 mod imp {
-    use fgipsec_core::protocol::{BackendEvent, BackendRequest};
-    use fgipsec_core::session::{Control, Event, Sink};
-    use fgipsec_platform_windows::{launcher, pipe};
+    use gatelinkvpn_core::protocol::{BackendEvent, BackendRequest};
+    use gatelinkvpn_core::session::{Control, Event, Sink};
+    use gatelinkvpn_platform_windows::{launcher, pipe};
     use serde_json::json;
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
@@ -66,7 +66,7 @@ mod imp {
             "esp_proposals": ["aes256gcm-prfsha384"],
             "pfs": true,
             "natt_keepalive": 20,
-            "ifname": "fgipsec0",
+            "ifname": "gatelinkvpn0",
             "mtu": 1400,
             "routes": if full { json!("Full") } else { json!("Gateway") },
             "block_ipv6": full,

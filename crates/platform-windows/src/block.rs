@@ -29,7 +29,7 @@ impl Refuse6 {
         // SAFETY: plain data, all zero is valid
         let mut session: FWPM_SESSION0 = unsafe { std::mem::zeroed() };
         session.flags = FWPM_SESSION_FLAG_DYNAMIC;
-        let mut name: Vec<u16> = "FG IPsec Client: IPv6 is blocked while the VPN is up\0"
+        let mut name: Vec<u16> = "GateLink VPN: IPv6 is blocked while the VPN is up\0"
             .encode_utf16()
             .collect();
         session.displayData.name = name.as_mut_ptr();

@@ -3,7 +3,7 @@
 //! code makes of the page (the script redirect, the start page skip, the https-only check for the browser).
 #![no_main]
 
-use fgipsec_core::{saml, tls};
+use gatelinkvpn_core::{saml, tls};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

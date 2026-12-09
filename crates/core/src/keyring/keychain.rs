@@ -11,7 +11,7 @@ use security_framework::passwords::{
     PasswordOptions, delete_generic_password, get_generic_password, set_generic_password_options,
 };
 
-const SERVICE: &str = "FG IPsec Client";
+const SERVICE: &str = "GateLink VPN";
 /// errSecItemNotFound
 const NOT_FOUND: i32 = -25300;
 /// errSecUserCanceled: the user said no to macOS's question

@@ -3,15 +3,15 @@
 //! thread, so they come even when the window isn't being drawn (minimized, on another desktop), and only while
 //! the window isn't in front: there the same is on screen already.
 
-use fgipsec_core::diag;
-use fgipsec_core::protocol::BackendEvent;
-use fgipsec_core::session::Event;
+use gatelinkvpn_core::diag;
+use gatelinkvpn_core::protocol::BackendEvent;
+use gatelinkvpn_core::session::Event;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The app's identity to the notification service: the bundle id on macOS, the id the installer registers on
-/// Windows (packaging/windows/fgipsec.wxs).
+/// Windows (packaging/windows/gatelinkvpn.wxs).
 #[cfg(any(target_os = "macos", windows))]
-const APP_ID: &str = "org.fgipsec.app";
+const APP_ID: &str = "de.makerspace-darmstadt.gatelinkvpn";
 
 /// What one connection attempt has to say.
 pub struct Notifier {
@@ -88,7 +88,7 @@ fn show(title: String, text: String) {
         let mut n = notify_rust::Notification::new();
         n.summary(&title).body(&text);
         #[cfg(all(unix, not(target_os = "macos")))]
-        n.appname("FG IPsec Client").icon("fgipsec");
+        n.appname("GateLink VPN").icon("gatelinkvpn");
         #[cfg(windows)]
         n.app_id(APP_ID);
         #[cfg(target_os = "macos")]

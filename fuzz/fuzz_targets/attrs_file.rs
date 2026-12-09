@@ -4,7 +4,7 @@
 //! characters.
 #![no_main]
 
-use fgipsec_strongswan::attrs;
+use gatelinkvpn_strongswan::attrs;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|text: &str| {
@@ -21,7 +21,7 @@ fuzz_target!(|text: &str| {
     for (i, d) in pushed.dns_domains.iter().enumerate() {
         assert!(!pushed.dns_domains[..i].contains(d));
         // a pushed domain is a host name the profile would accept too, already in its stored form
-        let again: fgipsec_core::net::DnsName = d.as_str().parse().expect("valid name");
+        let again: gatelinkvpn_core::net::DnsName = d.as_str().parse().expect("valid name");
         assert_eq!(&again, d);
     }
 });

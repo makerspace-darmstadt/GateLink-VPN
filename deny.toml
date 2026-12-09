@@ -16,7 +16,7 @@ targets = [
 unmaintained = "workspace"
 
 [licenses]
-# everything compatible with shipping FG IPsec Client under GPL-3.0-or-later; GPL version 2 only is not
+# everything compatible with shipping GateLink VPN under GPL-3.0-or-later; GPL version 2 only is not
 allow = [
     # this workspace's own crates
     "GPL-3.0-or-later",

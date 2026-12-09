@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! fgipsec - FortiGate IPsec (IKEv2) + SAML SSO client, egui front-end.
-//! The connection logic is in the workspace's other crates: settings, SAML and the session in `fgipsec-core`, the
-//! strongSwan engine in `fgipsec-strongswan`, the system's plumbing in `fgipsec-platform-*`.
-//! On Linux the same binary is the privileged helper: `pkexec fgipsec --backend` (see `fgipsec-helper`).
+//! gatelinkvpn - FortiGate IPsec (IKEv2) + SAML SSO client, egui front-end.
+//! The connection logic is in the workspace's other crates: settings, SAML and the session in `gatelinkvpn-core`, the
+//! strongSwan engine in `gatelinkvpn-strongswan`, the system's plumbing in `gatelinkvpn-platform-*`.
+//! On Linux the same binary is the privileged helper: `pkexec gatelinkvpn --backend` (see `gatelinkvpn-helper`).
 // Windows: a release build is a window program, without a console window behind it
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -18,13 +18,13 @@ mod view;
 mod app_tests;
 
 use eframe::egui::{self, RichText};
-use fgipsec_core::config::*;
-use fgipsec_core::engine::HelperLauncher;
-use fgipsec_core::net::{ClientUid, IfName, Ipv4Net, ProfileName};
-use fgipsec_core::protocol::BackendEvent;
-use fgipsec_core::session::{Event, Session};
-use fgipsec_core::{config, diag, keyring, net};
 use form::{DraftOwner, Field};
+use gatelinkvpn_core::config::*;
+use gatelinkvpn_core::engine::HelperLauncher;
+use gatelinkvpn_core::net::{ClientUid, IfName, Ipv4Net, ProfileName};
+use gatelinkvpn_core::protocol::BackendEvent;
+use gatelinkvpn_core::session::{Event, Session};
+use gatelinkvpn_core::{config, diag, keyring, net};
 use picker::Pick;
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -35,19 +35,19 @@ use std::time::Instant;
 /// How this system starts the privileged helper: `pkexec` on Linux.
 #[cfg(target_os = "linux")]
 fn launcher() -> Arc<dyn HelperLauncher> {
-    Arc::new(fgipsec_platform_linux::launcher::Pkexec)
+    Arc::new(gatelinkvpn_platform_linux::launcher::Pkexec)
 }
 
 /// The helper daemon behind its socket on macOS.
 #[cfg(target_os = "macos")]
 fn launcher() -> Arc<dyn HelperLauncher> {
-    Arc::new(fgipsec_platform_macos::launcher::Daemon)
+    Arc::new(gatelinkvpn_platform_macos::launcher::Daemon)
 }
 
 /// The service behind its named pipe on Windows.
 #[cfg(windows)]
 fn launcher() -> Arc<dyn HelperLauncher> {
-    Arc::new(fgipsec_platform_windows::launcher::Service)
+    Arc::new(gatelinkvpn_platform_windows::launcher::Service)
 }
 
 /// Any other system: the app starts, edits and saves connections, and says why it can't connect.
@@ -65,10 +65,10 @@ fn launcher() -> Arc<dyn HelperLauncher> {
         }
         fn run(
             &self,
-            _: &fgipsec_core::protocol::BackendRequest,
-            _: &fgipsec_core::session::Control,
+            _: &gatelinkvpn_core::protocol::BackendRequest,
+            _: &gatelinkvpn_core::session::Control,
             _: &std::sync::atomic::AtomicBool,
-            _: fgipsec_core::session::Sink,
+            _: gatelinkvpn_core::session::Sink,
         ) -> Result<(), String> {
             Err(self.missing_engine().expect("always missing"))
         }
@@ -555,8 +555,8 @@ impl App {
         }
         let mut failed = Vec::new();
         // a copy that isn't the app bundle (a development build) registered nothing
-        if fgipsec_platform_macos::service::bundled()
-            && let Err(e) = fgipsec_platform_macos::service::remove()
+        if gatelinkvpn_platform_macos::service::bundled()
+            && let Err(e) = gatelinkvpn_platform_macos::service::remove()
         {
             failed.push(format!("the VPN helper: {e}"));
         }
@@ -572,10 +572,10 @@ impl App {
         if failed.is_empty() {
             self.settings_error = None;
             // the last step, where this is the app bundle: without it the helper could be registered again
-            let app = if !fgipsec_platform_macos::service::bundled() {
+            let app = if !gatelinkvpn_platform_macos::service::bundled() {
                 "Quit the app now and move it to the Trash.".to_owned()
             } else {
-                match fgipsec_platform_macos::service::trash_app() {
+                match gatelinkvpn_platform_macos::service::trash_app() {
                     Ok(()) => "The app is in the Trash now; quit it.".to_owned(),
                     Err(e) => format!(
                         "The app couldn't be moved to the Trash ({e}): quit it and move it there yourself."
@@ -592,7 +592,7 @@ impl App {
                 "error",
                 "not everything could be removed",
                 &failed.join("; "),
-                "try again; saved passwords can also be deleted in Keychain Access (search for “FG IPsec Client”)",
+                "try again; saved passwords can also be deleted in Keychain Access (search for “GateLink VPN”)",
             ));
         }
     }
@@ -673,7 +673,7 @@ impl App {
     /// again at every connect. What is still needed is asked for next: the key's file, or the passphrase. Files
     /// that can't be used change nothing. Nothing is written until Save.
     fn choose_cert(&mut self, mut job: CertChoice, passphrase: Option<&str>) {
-        use fgipsec_core::clientcert::{self, LoadError};
+        use gatelinkvpn_core::clientcert::{self, LoadError};
         self.cert_choice_error = None;
         match clientcert::load(&job.file, job.key_file.as_deref(), passphrase) {
             Ok(_) => {
@@ -949,17 +949,17 @@ impl App {
 fn interface_bytes(ifname: &IfName) -> Option<(u64, u64)> {
     #[cfg(target_os = "linux")]
     {
-        fgipsec_platform_linux::stats::bytes(&ifname.to_string())
+        gatelinkvpn_platform_linux::stats::bytes(&ifname.to_string())
     }
     #[cfg(target_os = "macos")]
     {
-        fgipsec_platform_macos::stats::bytes(&ifname.to_string())
+        gatelinkvpn_platform_macos::stats::bytes(&ifname.to_string())
     }
     // one adapter with a fixed identity, whatever the connection calls it
     #[cfg(windows)]
     {
         let _ = ifname;
-        fgipsec_platform_windows::stats::bytes()
+        gatelinkvpn_platform_windows::stats::bytes()
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
@@ -1043,7 +1043,7 @@ fn window_icon() -> egui::IconData {
     if cfg!(target_os = "macos") {
         egui::IconData::default()
     } else {
-        eframe::icon_data::from_png_bytes(include_bytes!("../assets/fgipsec-256.png"))
+        eframe::icon_data::from_png_bytes(include_bytes!("../assets/gatelinkvpn-256.png"))
             .expect("valid icon png")
     }
 }
@@ -1052,34 +1052,34 @@ fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("--version" | "-V") => {
-            println!("fgipsec {}", env!("CARGO_PKG_VERSION"));
+            println!("gatelinkvpn {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-        Some("--backend") => std::process::exit(fgipsec_helper::privileged_main()),
+        Some("--backend") => std::process::exit(gatelinkvpn_helper::privileged_main()),
         #[cfg(windows)]
-        Some("--service") => std::process::exit(fgipsec_helper::service_main()),
+        Some("--service") => std::process::exit(gatelinkvpn_helper::service_main()),
         #[cfg(target_os = "macos")]
-        Some("--daemon") => std::process::exit(fgipsec_helper::daemon_main()),
+        Some("--daemon") => std::process::exit(gatelinkvpn_helper::daemon_main()),
         _ => {}
     }
     // the helper's registration: macOS asks the user to allow it now, not in the middle of the first connection
     #[cfg(target_os = "macos")]
-    std::thread::spawn(fgipsec_platform_macos::launcher::register_early);
+    std::thread::spawn(gatelinkvpn_platform_macos::launcher::register_early);
     // RUST_LOG=info/debug shows renderer / windowing backend diagnostics (eframe, egui_glow, winit, glutin)
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("FG IPsec Client")
-            .with_app_id("fgipsec")
-            // X11 shows this; Wayland takes the icon from the installed fgipsec.desktop (matched by app id)
+            .with_title("GateLink VPN")
+            .with_app_id("gatelinkvpn")
+            // X11 shows this; Wayland takes the icon from the installed gatelinkvpn.desktop (matched by app id)
             .with_icon(window_icon())
             .with_inner_size([1000.0, 760.0])
             .with_min_inner_size([760.0, 520.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "FG IPsec Client",
+        "GateLink VPN",
         opts,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);

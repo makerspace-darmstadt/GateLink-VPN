@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A private strongSwan charon for one session: our own config and VICI socket under /run/fgipsec (macOS:
-//! /var/run/fgipsec), random IKE ports, no routes or addresses of its own (the helper does those on the tunnel
+//! A private strongSwan charon for one session: our own config and VICI socket under /run/gatelinkvpn (macOS:
+//! /var/run/gatelinkvpn), random IKE ports, no routes or addresses of its own (the helper does those on the tunnel
 //! device), and a plugin allowlist. Secrets never go into the config file; they're loaded over VICI.
 //!
 //! Linux: the kernel does ESP (`kernel-netlink`, our xfrm interface) unless the transport is TCP. macOS: charon
 //! always does ESP itself on a utun device (`kernel-libipsec`), as on Linux with TCP. Windows: the same on a
 //! Wintun adapter; there charon also puts the virtual address on the adapter (our change to `kernel-iph`), and
-//! the run directory is `C:\ProgramData\fgipsec\run`, open to the system and administrators only.
+//! the run directory is `C:\ProgramData\gatelinkvpn\run`, open to the system and administrators only.
 
 use crate::vici::{Cmd, Empty, EventName, Status, Vici};
-use fgipsec_core::engine::{Established, Established6, IF_ID};
-use fgipsec_core::net::Transport;
-use fgipsec_core::net::{
+use gatelinkvpn_core::engine::{Established, Established6, IF_ID};
+use gatelinkvpn_core::net::Transport;
+use gatelinkvpn_core::net::{
     self, DhGroup, Host, IfName, Ipv4Net, Ipv6Net, Kem, LocalId, Port, Proposal, Secret,
 };
-use fgipsec_core::protocol::{
+use gatelinkvpn_core::protocol::{
     BackendRequest, BackupGateway, ClientAuth, GatewayAuth, PpkRequest, TrustAnchors,
 };
 use serde::{Deserialize, Serialize};
@@ -31,13 +31,13 @@ use std::time::{Duration, Instant};
 use vec1::Vec1;
 
 #[cfg(target_os = "linux")]
-pub const RUN_DIR: &str = "/run/fgipsec";
+pub const RUN_DIR: &str = "/run/gatelinkvpn";
 /// Short on purpose: macOS limits unix socket paths to 103 bytes.
 #[cfg(target_os = "macos")]
-pub const RUN_DIR: &str = "/var/run/fgipsec";
+pub const RUN_DIR: &str = "/var/run/gatelinkvpn";
 /// With forward slashes: strongSwan's configuration and the socket address take them, and so does Windows.
 #[cfg(windows)]
-pub const RUN_DIR: &str = "C:/ProgramData/fgipsec/run";
+pub const RUN_DIR: &str = "C:/ProgramData/gatelinkvpn/run";
 
 /// Where the `fgattr` plugin writes what the gateway pushed (`attrs`).
 pub fn attrs_path() -> PathBuf {
@@ -47,14 +47,14 @@ pub fn attrs_path() -> PathBuf {
 /// (Fedora/Arch, Debian/Ubuntu), which can do ML-KEM from strongSwan 6.0 on.
 #[cfg(target_os = "linux")]
 pub const CHARON_PATHS: &[&str] = &[
-    "/usr/lib/fgipsec/charon",
+    "/usr/lib/gatelinkvpn/charon",
     "/usr/bin/charon-systemd",
     "/usr/sbin/charon-systemd",
 ];
 /// macOS has no system strongSwan: only the one this app installs. strongSwan's paths are compiled in, so this
 /// is the prefix it is built for (third_party/strongswan/build-macos.sh).
 #[cfg(target_os = "macos")]
-pub const CHARON_PATHS: &[&str] = &["/opt/fgipsec/libexec/ipsec/charon"];
+pub const CHARON_PATHS: &[&str] = &["/opt/gatelinkvpn/libexec/ipsec/charon"];
 /// Windows has no development install: charon is next to the program, in `strongswan\`.
 #[cfg(windows)]
 pub const CHARON_PATHS: &[&str] = &[];
@@ -131,10 +131,10 @@ const REQUIRED: [&str; 5] = ["openssl", KERNEL, SOCKET, "vici", "eap-mschapv2"];
 /// Our socket plugin for IKE and ESP in one TCP stream (third_party/strongswan/plugins/socket-tcpencap).
 pub const TCP_SOCKET: &str = "socket-tcpencap";
 /// The Wintun adapter's name on Windows (third_party/strongswan/windows/tun_device_wintun.c creates it).
-pub const WINTUN_NAME: &str = "fgipsec";
-pub const CONN: &str = "fgipsec";
+pub const WINTUN_NAME: &str = "gatelinkvpn";
+pub const CONN: &str = "gatelinkvpn";
 /// The child SA for IPv6. FortiOS has one address family per Phase 2, so IPv6 gets a child SA of its own.
-pub const CHILD6: &str = "fgipsec6";
+pub const CHILD6: &str = "gatelinkvpn6";
 
 /// The name the TUN device of a TCP session will get: charon's `kernel-libipsec` asks the kernel for `ipsec%d`,
 /// which picks the lowest free number. Predicted before charon starts, because the DNS setup is configured with it;
@@ -231,7 +231,7 @@ pub fn created_tun(line: &str) -> Option<IfName> {
 
 /// What to tell the user when charon-systemd isn't installed.
 pub fn install_hint() -> String {
-    fgipsec_core::diag(
+    gatelinkvpn_core::diag(
         "error",
         "strongSwan isn't installed",
         "it sets up the IPsec connection",
@@ -241,7 +241,7 @@ pub fn install_hint() -> String {
         } else if cfg!(windows) {
             "reinstall the app, which brings its own strongSwan in the folder \"strongswan\" next to the program"
         } else {
-            "reinstall the fgipsec package, which brings its own strongSwan. From source: build it with \
+            "reinstall the gatelinkvpn package, which brings its own strongSwan. From source: build it with \
              third_party/strongswan/build-linux.sh, or install your distribution's strongSwan 6 with charon-systemd"
         },
     )
@@ -260,7 +260,7 @@ fn make_run_dir() -> Result<(), String> {
     crate::winsys::private_dir(Path::new(RUN_DIR))
 }
 
-/// Create /run/fgipsec (0700, root only).
+/// Create /run/gatelinkvpn (0700, root only).
 #[cfg(unix)]
 fn make_run_dir() -> Result<(), String> {
     std::fs::DirBuilder::new()
@@ -439,7 +439,7 @@ pub fn config_for(
     )
 }
 
-/// Create /run/fgipsec (0700) and write the config (0600). Returns its path.
+/// Create /run/gatelinkvpn (0700) and write the config (0600). Returns its path.
 pub fn write_config(contents: &str) -> Result<PathBuf, String> {
     make_run_dir()?;
     let path = conf_path();
@@ -622,7 +622,7 @@ pub fn check_plugins(v: &mut Vici, dns: bool) -> Result<(), String> {
 }
 
 fn no_tcp() -> String {
-    fgipsec_core::diag(
+    gatelinkvpn_core::diag(
         "error",
         "this strongSwan can't connect over TCP",
         "TCP transport needs the strongSwan that comes with this app; the system's has no TCP support",
@@ -889,8 +889,8 @@ struct Key<'a> {
 }
 
 /// Load the private key of the certificate the connection signs in with.
-fn load_key(v: &mut Vici, key: &fgipsec_core::protocol::PrivateKey) -> Result<(), String> {
-    use fgipsec_core::protocol::KeyKind;
+fn load_key(v: &mut Vici, key: &gatelinkvpn_core::protocol::PrivateKey) -> Result<(), String> {
+    use gatelinkvpn_core::protocol::KeyKind;
     let key = Key {
         kind: match key.kind() {
             KeyKind::Rsa => "rsa",
@@ -903,7 +903,7 @@ fn load_key(v: &mut Vici, key: &fgipsec_core::protocol::PrivateKey) -> Result<()
     if st.success {
         Ok(())
     } else {
-        Err(fgipsec_core::diag(
+        Err(gatelinkvpn_core::diag(
             "error",
             "the private key can't be used",
             "strongSwan couldn't read it",
@@ -918,7 +918,7 @@ fn load_anchors(v: &mut Vici, anchors: &TrustAnchors) -> Result<usize, String> {
     let system;
     let certs: Vec<&[u8]> = match anchors {
         TrustAnchors::System => {
-            system = fgipsec_core::tls::system_anchors()?;
+            system = gatelinkvpn_core::tls::system_anchors()?;
             system.iter().map(Vec::as_slice).collect()
         }
         TrustAnchors::Pinned(certs) => certs.iter().map(|c| c.as_der()).collect(),
@@ -1143,7 +1143,7 @@ pub fn explain_with(log: &[String], ppk: bool, cert: bool) -> String {
             "the log has charon's messages",
         )
     };
-    fgipsec_core::diag("error", headline, note, help)
+    gatelinkvpn_core::diag("error", headline, note, help)
 }
 
 /// Load the connection and secrets, initiate, and return what the gateway assigned. Log lines go to `log`.
@@ -1167,7 +1167,7 @@ pub fn connect(
         &mut |_, _| {},
     )?;
     if !st.success && !p.kems.is_empty() {
-        return Err(fgipsec_core::diag(
+        return Err(gatelinkvpn_core::diag(
             "error",
             "this strongSwan can't do the post-quantum key exchange",
             "it refused the proposals with ML-KEM, which need strongSwan 6.0 or newer",
@@ -1178,7 +1178,7 @@ pub fn connect(
     let mut shared = Vec::new();
     if let Some(psk) = &p.psk {
         shared.push(Shared {
-            id: "fgipsec-psk",
+            id: "gatelinkvpn-psk",
             kind: SharedKind::Ike,
             data: psk.expose(),
             owners: vec![],
@@ -1186,7 +1186,7 @@ pub fn connect(
     }
     if let ClientAuth::Eap { identity, secret } = &p.auth {
         shared.push(Shared {
-            id: "fgipsec-eap",
+            id: "gatelinkvpn-eap",
             kind: SharedKind::Eap,
             data: secret.expose(),
             owners: vec![identity.to_string()],
@@ -1194,7 +1194,7 @@ pub fn connect(
     }
     if let Some(k) = &p.ppk {
         shared.push(Shared {
-            id: "fgipsec-ppk",
+            id: "gatelinkvpn-ppk",
             kind: SharedKind::Ppk,
             data: k.secret.expose(),
             owners: vec![k.id.to_string()],
@@ -1475,7 +1475,7 @@ mod tests {
     use super::*;
 
     fn params() -> ConnParams {
-        use fgipsec_core::protocol::EapIdentity;
+        use gatelinkvpn_core::protocol::EapIdentity;
         use vec1::vec1;
         ConnParams {
             gateway: "vpn.example.com".parse().unwrap(),
@@ -1534,7 +1534,7 @@ mod tests {
             "install_virtual_ip = no",
             "keep_alive = 20s",
             "max_packet = 32000",
-            "socket = unix:///run/fgipsec/charon.vici",
+            "socket = unix:///run/gatelinkvpn/charon.vici",
             "eap-mschapv2",
         ] {
             assert!(c.contains(want), "missing {want:?} in\n{c}");
@@ -1551,8 +1551,8 @@ mod tests {
         assert!(
             config("/usr/sbin/charon-systemd", 20, false, None).starts_with("charon-systemd {")
         );
-        assert!(config("/usr/lib/fgipsec/charon", 20, false, None).starts_with("charon {"));
-        let c = config("/usr/lib/fgipsec/charon", 20, false, None);
+        assert!(config("/usr/lib/gatelinkvpn/charon", 20, false, None).starts_with("charon {"));
+        let c = config("/usr/lib/gatelinkvpn/charon", 20, false, None);
         assert!(
             c.contains(" ml ") && c.contains(" x509 "),
             "ML-KEM and certificates:\n{c}"
@@ -1561,7 +1561,7 @@ mod tests {
 
     #[test]
     fn a_certificate_sign_in_sends_the_certificate_and_loads_its_key() {
-        use fgipsec_core::protocol::{CertDer, KeyKind, PrivateKey};
+        use gatelinkvpn_core::protocol::{CertDer, KeyKind, PrivateKey};
         let der = include_bytes!("../../core/testdata/client/ec.der");
         let mut p = params();
         p.gateway_auth = GatewayAuth::Certificate {
@@ -1635,7 +1635,7 @@ mod tests {
 
     #[test]
     fn a_certificate_gateway_is_matched_by_its_subject_and_gets_no_psk() {
-        use fgipsec_core::protocol::EapIdentity;
+        use gatelinkvpn_core::protocol::EapIdentity;
         let mut p = params();
         p.gateway_auth = GatewayAuth::Certificate {
             name: "CN=vpn.example.com".parse().unwrap(),
@@ -1693,18 +1693,18 @@ mod tests {
 
     #[test]
     fn resolvconf_name_suits_the_implementation() {
-        let ifn: IfName = "fgipsec0".parse().unwrap();
+        let ifn: IfName = "gatelinkvpn0".parse().unwrap();
         // systemd-resolved's resolvconf needs the real interface
         assert_eq!(
             resolvconf_name(&ifn, Some(Path::new("/usr/bin/resolvectl"))),
-            "fgipsec0"
+            "gatelinkvpn0"
         );
         // openresolv / Debian resolvconf: a lo.* record sorts before the LAN's, so VPN servers are asked first
         assert_eq!(
             resolvconf_name(&ifn, Some(Path::new("/usr/sbin/resolvconf.openresolv"))),
-            "lo.fgipsec0"
+            "lo.gatelinkvpn0"
         );
-        assert_eq!(resolvconf_name(&ifn, None), "lo.fgipsec0");
+        assert_eq!(resolvconf_name(&ifn, None), "lo.gatelinkvpn0");
     }
 
     #[test]
@@ -1732,7 +1732,7 @@ mod tests {
                 .to_owned()
         };
         let udp = load(&config_for(
-            "/usr/lib/fgipsec/charon",
+            "/usr/lib/gatelinkvpn/charon",
             20,
             false,
             None,
@@ -1740,7 +1740,13 @@ mod tests {
         ));
         assert!(udp.contains(" kernel-netlink socket-default "), "{udp}");
         assert!(!udp.contains("libipsec") && !udp.contains("tcpencap"));
-        let c = config_for("/usr/lib/fgipsec/charon", 20, false, None, Transport::Tcp);
+        let c = config_for(
+            "/usr/lib/gatelinkvpn/charon",
+            20,
+            false,
+            None,
+            Transport::Tcp,
+        );
         let tcp = load(&c);
         assert!(
             tcp.contains(" kernel-libipsec kernel-netlink socket-tcpencap "),
@@ -1771,7 +1777,7 @@ mod tests {
         let lines: Vec<String> = [
             "installing new virtual IP 10.212.134.10",
             "installing DNS server 192.168.179.1 via resolvconf",
-            "installing DNS server fd00:179::1 to /run/fgipsec/resolv.conf",
+            "installing DNS server fd00:179::1 to /run/gatelinkvpn/resolv.conf",
             "installing DNS server 192.168.179.1 via resolvconf",
             "installing DNS server nonsense via resolvconf",
             "adding DNS server failed",
@@ -1792,25 +1798,25 @@ mod tests {
     #[test]
     #[cfg(target_os = "linux")]
     fn config_asks_our_plugin_for_the_split_networks() {
-        let c = config("/usr/lib/fgipsec/charon", 20, false, None);
+        let c = config("/usr/lib/gatelinkvpn/charon", 20, false, None);
         assert!(c.contains(" fgattr\n"), "loaded last: {c}");
-        assert!(c.contains("fgattr {\n            file = /run/fgipsec/attrs\n"));
-        assert_eq!(attrs_path(), Path::new("/run/fgipsec/attrs"));
+        assert!(c.contains("fgattr {\n            file = /run/gatelinkvpn/attrs\n"));
+        assert_eq!(attrs_path(), Path::new("/run/gatelinkvpn/attrs"));
     }
 
     #[test]
     #[cfg(target_os = "linux")]
     fn config_hands_dns_to_resolvconf_for_our_interface() {
-        let c = config("/usr/bin/charon-systemd", 20, false, Some("lo.fgipsec0"));
+        let c = config("/usr/bin/charon-systemd", 20, false, Some("lo.gatelinkvpn0"));
         // iface for strongSwan >= 5.9.9, iface_prefix (prefix + server address) for older versions
         assert!(
             c.contains(" resolve ")
-                && c.contains("iface = lo.fgipsec0")
-                && c.contains("iface_prefix = lo.fgipsec0."),
+                && c.contains("iface = lo.gatelinkvpn0")
+                && c.contains("iface_prefix = lo.gatelinkvpn0."),
             "{c}"
         );
         // without any resolvconf, the resolve plugin would rewrite this file instead: never /etc/resolv.conf
-        assert!(c.contains("file = /run/fgipsec/resolv.conf"), "{c}");
+        assert!(c.contains("file = /run/gatelinkvpn/resolv.conf"), "{c}");
     }
 
     #[test]
@@ -1924,13 +1930,14 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn the_install_hint_points_at_the_package_that_brings_strongswan() {
         let h = install_hint();
-        assert!(h.contains("reinstall the fgipsec package"), "{h}");
+        assert!(h.contains("reinstall the gatelinkvpn package"), "{h}");
         assert!(h.contains("build-linux.sh"), "and the way from source: {h}");
     }
 
     #[test]
     fn one_session_at_a_time() {
-        let path = std::env::temp_dir().join(format!("fgipsec-lock-test-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("gatelinkvpn-lock-test-{}", std::process::id()));
         let first = lock_at(&path).unwrap();
         assert_eq!(
             lock_at(&path).unwrap_err(),
@@ -1971,7 +1978,7 @@ mod tests {
                 assert!(!c.contains("netlink"), "{c}");
                 assert!(c.contains("install_virtual_ip = no"));
                 assert!(c.contains("kernel-libipsec {\n            install_routes = no"));
-                assert!(c.contains("socket = unix:///var/run/fgipsec/charon.vici"));
+                assert!(c.contains("socket = unix:///var/run/gatelinkvpn/charon.vici"));
                 assert!(!c.contains("dns = yes"), "DNS only when asked for");
             }
             assert_eq!(tcp_unsupported("/x/charon", Transport::Tcp), None);
@@ -1979,17 +1986,18 @@ mod tests {
 
         #[test]
         fn a_moved_charon_is_told_where_its_plugins_are() {
-            let b = "/Applications/FG IPsec Client.app/Contents/Resources/strongswan/libexec/ipsec/charon";
+            let b =
+                "/Applications/GateLink VPN.app/Contents/Resources/strongswan/libexec/ipsec/charon";
             let c = config_for(b, 20, false, None, Transport::Udp);
             assert!(
                 c.contains(
-                    "\n    plugin_dir = \"/Applications/FG IPsec Client.app/Contents/Resources/strongswan/lib/ipsec/plugins\"\n"
+                    "\n    plugin_dir = \"/Applications/GateLink VPN.app/Contents/Resources/strongswan/lib/ipsec/plugins\"\n"
                 ),
                 "{c}"
             );
             assert_eq!(plugin_dir_line("/x/a\"b/libexec/ipsec/charon"), "");
             assert_eq!(
-                bundled_charon(Path::new("/A/X.app/Contents/MacOS/fgipsec")).unwrap(),
+                bundled_charon(Path::new("/A/X.app/Contents/MacOS/gatelinkvpn")).unwrap(),
                 Path::new("/A/X.app/Contents/Resources/strongswan/libexec/ipsec/charon")
             );
         }
@@ -1999,7 +2007,7 @@ mod tests {
             let c = config_for("/x/charon", 20, false, Some("any"), Transport::Udp);
             assert!(
                 c.contains(
-                    "fgattr {\n            file = /var/run/fgipsec/attrs\n            dns = yes\n"
+                    "fgattr {\n            file = /var/run/gatelinkvpn/attrs\n            dns = yes\n"
                 ),
                 "{c}"
             );
@@ -2048,7 +2056,7 @@ mod tests {
         assert_eq!(
             created_tun("00[LIB] created Wintun adapter {F61B5E0C-5A7D-4C3A-9A1E-0C7E5D2B4A11}")
                 .map(|n| n.to_string()),
-            Some("fgipsec".into())
+            Some("gatelinkvpn".into())
         );
         assert_eq!(created_tun("15[KNL] interface utun11 appeared"), None);
     }
@@ -2056,7 +2064,7 @@ mod tests {
     #[test]
     #[cfg(target_os = "linux")]
     fn finds_our_processes_by_their_environment() {
-        let mark = format!("FGIPSEC_TEST_MARK={}", std::process::id());
+        let mark = format!("GATELINKVPN_TEST_MARK={}", std::process::id());
         let (k, v) = mark.split_once('=').unwrap();
         let mut c = Command::new("sleep").arg("30").env(k, v).spawn().unwrap();
         // spawn returns mid-exec, before the kernel has filled in /proc/<pid>/environ
@@ -2183,16 +2191,16 @@ mod tests {
         #[derive(Serialize)]
         struct Up {
             up: &'static str,
-            fgipsec: Sa,
+            gatelinkvpn: Sa,
         }
         #[derive(Serialize)]
         struct Down {
-            fgipsec: Sa,
+            gatelinkvpn: Sa,
         }
         assert!(!is_down(
             &serde_vici::to_vec(&Up {
                 up: "yes",
-                fgipsec: Sa {
+                gatelinkvpn: Sa {
                     state: "ESTABLISHED"
                 }
             })
@@ -2200,7 +2208,7 @@ mod tests {
         ));
         assert!(is_down(
             &serde_vici::to_vec(&Down {
-                fgipsec: Sa { state: "DELETING" }
+                gatelinkvpn: Sa { state: "DELETING" }
             })
             .unwrap()
         ));
@@ -2255,7 +2263,7 @@ mod tests {
 
     #[test]
     fn list_sa_event_decodes() {
-        // what charon sends: { fgipsec: { local-vips: [10.98.10.1], child-sas: { fgipsec-1: { remote-ts: [0.0.0.0/0] } } } }
+        // what charon sends: { gatelinkvpn: { local-vips: [10.98.10.1], child-sas: { gatelinkvpn-1: { remote-ts: [0.0.0.0/0] } } } }
         #[derive(Serialize)]
         struct C {
             #[serde(rename = "remote-ts")]
@@ -2278,7 +2286,7 @@ mod tests {
                 remote_host: "192.0.2.1",
                 local_vips: vec!["10.98.10.1"],
                 child_sas: BTreeMap::from([(
-                    "fgipsec-1",
+                    "gatelinkvpn-1",
                     C {
                         remote_ts: vec!["10.10.0.0/16", "10.20.0.0/16"],
                     },
@@ -2291,7 +2299,7 @@ mod tests {
         assert_eq!(i.local_vips, ["10.98.10.1"]);
         assert_eq!(i.remote_host, "192.0.2.1");
         assert_eq!(
-            i.child_sas["fgipsec-1"].remote_ts,
+            i.child_sas["gatelinkvpn-1"].remote_ts,
             ["10.10.0.0/16", "10.20.0.0/16"]
         );
     }
@@ -2337,7 +2345,7 @@ mod tests {
             );
             b.write_all(&encode(&Packet::EventConfirm)).unwrap();
             assert_eq!(next(&mut b).name(), Some("list-sas"));
-            let child = BTreeMap::from([("fgipsec-1", C { remote_ts })]);
+            let child = BTreeMap::from([("gatelinkvpn-1", C { remote_ts })]);
             let ev = serde_vici::to_vec(&BTreeMap::from([(
                 CONN,
                 I {

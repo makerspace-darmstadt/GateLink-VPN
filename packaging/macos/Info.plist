@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>org.fgipsec.app</string>
+    <string>de.makerspace-darmstadt.gatelinkvpn</string>
     <key>CFBundleName</key>
-    <string>FG IPsec Client</string>
+    <string>GateLink VPN</string>
     <key>CFBundleDisplayName</key>
-    <string>FG IPsec Client</string>
+    <string>GateLink VPN</string>
     <key>CFBundleExecutable</key>
-    <string>fgipsec</string>
+    <string>gatelinkvpn</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundlePackageType</key>

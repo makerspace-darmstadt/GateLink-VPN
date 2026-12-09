@@ -1,6 +1,6 @@
 # Licence and notices
 
-FG IPsec Client
+GateLink VPN
 Copyright (C) 2026 Daniel Herrmann
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General
@@ -13,7 +13,7 @@ in the file `LICENSE` for more details.
 
 ## Where the code comes from
 
-FG IPsec Client is derived from Archway VPN (https://github.com/TeaDrinkingProgrammer/archway-vpn), Copyright (c) 2026 Stijn van Houwelingen and Wilco van Beijnum,
+GateLink VPN is derived from Archway VPN (https://github.com/TeaDrinkingProgrammer/archway-vpn), Copyright (c) 2026 Stijn van Houwelingen and Wilco van Beijnum,
 which is offered under the MIT licence or the Apache License 2.0. It is used here under the MIT licence; that
 notice and its terms are in `LICENSES/Archway-MIT.txt` and apply to the parts taken from Archway VPN.
 
@@ -39,7 +39,7 @@ licence texts of these parts are in every package, next to this file.
 
 ## Source code
 
-Every release is published with its sources next to the packages: `fgipsec-<version>-source.tar.gz` (this
+Every release is published with its sources next to the packages: `gatelinkvpn-<version>-source.tar.gz` (this
 program, the changes to strongSwan and the scripts that build the packages, `packaging/` and `third_party/`),
 and the strongSwan and OpenSSL releases it was built from. The Rust libraries are named with version and
 checksum in `Cargo.lock` in that archive.

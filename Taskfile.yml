@@ -95,7 +95,7 @@ tasks:
       - cargo clippy --workspace --all-targets -- -D warnings
       - cargo test --workspace
       - >-
-        docker run --rm -e CARGO_TARGET_DIR=/target -v fgipsec-test-target:/target
+        docker run --rm -e CARGO_TARGET_DIR=/target -v gatelinkvpn-test-target:/target
         -v "$HOME/.cargo/registry:/usr/local/cargo/registry" -v "$PWD:/src:ro" -w /src {{.LINUX_IMAGE}}
         cargo test --workspace --locked
 
@@ -116,7 +116,7 @@ tasks:
     cmds:
       - |
         mkdir -p dist/previous
-        for f in dist/*.deb dist/*.rpm dist/*.dmg dist/*.msi dist/fgipsec-*-source.tar.gz; do
+        for f in dist/*.deb dist/*.rpm dist/*.dmg dist/*.msi dist/gatelinkvpn-*-source.tar.gz; do
           [ -e "$f" ] || continue
           case "$f" in *"{{.VERSION}}"*) ;; *) mv "$f" dist/previous/ ;; esac
         done
@@ -134,7 +134,7 @@ tasks:
     cmds:
       - >-
         docker run --rm --platform linux/{{.ARCH}} -e CARGO_TARGET_DIR=/target
-        -v fgipsec-pkg-target-{{.ARCH}}:/target -v "$PWD:/src" -w /src {{.LINUX_IMAGE}}
+        -v gatelinkvpn-pkg-target-{{.ARCH}}:/target -v "$PWD:/src" -w /src {{.LINUX_IMAGE}}
         sh -c 'cargo install --locked cargo-deb@3.8.0 cargo-generate-rpm@0.21.0 >/dev/null 2>&1; sh packaging/linux/build.sh'
       - >-
         docker run --rm --platform linux/{{.ARCH}} --cap-add NET_ADMIN --device /dev/net/tun
@@ -159,7 +159,7 @@ tasks:
         silent: true
       - sh packaging/macos/bundle.sh
       # what Gatekeeper says about the result
-      - spctl --assess --type open --context context:primary-signature -v "dist/FG-IPsec-Client-$({{.READ_VERSION}}).dmg"
+      - spctl --assess --type open --context context:primary-signature -v "dist/GateLink-VPN-$({{.READ_VERSION}}).dmg"
 
   windows:
     desc: Build and sign the Windows installer
@@ -189,15 +189,15 @@ tasks:
     cmds:
       - |
         cd dist
-        for f in fgipsec_{{.VERSION}}-1_arm64.deb fgipsec_{{.VERSION}}-1_amd64.deb \
-                 fgipsec-{{.VERSION}}-1.aarch64.rpm fgipsec-{{.VERSION}}-1.x86_64.rpm \
-                 FG-IPsec-Client-{{.VERSION}}.dmg fgipsec-{{.VERSION}}-x64.msi \
-                 fgipsec-{{.VERSION}}-source.tar.gz; do
+        for f in gatelinkvpn_{{.VERSION}}-1_arm64.deb gatelinkvpn_{{.VERSION}}-1_amd64.deb \
+                 gatelinkvpn-{{.VERSION}}-1.aarch64.rpm gatelinkvpn-{{.VERSION}}-1.x86_64.rpm \
+                 GateLink-VPN-{{.VERSION}}.dmg gatelinkvpn-{{.VERSION}}-x64.msi \
+                 gatelinkvpn-{{.VERSION}}-source.tar.gz; do
           [ -f "$f" ] || { echo "missing: dist/$f" >&2; exit 1; }
         done
-        shasum -a 256 fgipsec_{{.VERSION}}-1_*.deb fgipsec-{{.VERSION}}-1.*.rpm \
-          FG-IPsec-Client-{{.VERSION}}.dmg fgipsec-{{.VERSION}}-x64.msi \
-          fgipsec-{{.VERSION}}-source.tar.gz strongswan-*.tar.bz2 openssl-*.tar.gz > SHA256SUMS
+        shasum -a 256 gatelinkvpn_{{.VERSION}}-1_*.deb gatelinkvpn-{{.VERSION}}-1.*.rpm \
+          GateLink-VPN-{{.VERSION}}.dmg gatelinkvpn-{{.VERSION}}-x64.msi \
+          gatelinkvpn-{{.VERSION}}-source.tar.gz strongswan-*.tar.bz2 openssl-*.tar.gz > SHA256SUMS
         cat SHA256SUMS
 
   tag:
@@ -208,6 +208,6 @@ tasks:
     cmds:
       - test -z "$(git status --porcelain)"
       - grep -q '^version = "{{.VERSION}}"$' Cargo.toml
-      - git tag -a "v{{.VERSION}}" -m "FG IPsec Client {{.VERSION}}"
+      - git tag -a "v{{.VERSION}}" -m "GateLink VPN {{.VERSION}}"
     status:
       - git rev-parse -q --verify "refs/tags/v{{.VERSION}}"

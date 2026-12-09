@@ -1,5 +1,5 @@
 [package]
-name = "fgipsec-core"
+name = "gatelinkvpn-core"
 description = "Portable part of the client: checked settings types, profiles, SAML login, session logic, engine traits"
 version.workspace = true
 edition.workspace = true

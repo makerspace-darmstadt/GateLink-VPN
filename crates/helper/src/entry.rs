@@ -2,7 +2,7 @@
 //! The helper's entry: signals (Linux and macOS), the request on stdin, then stdin as the control channel.
 
 use crate::session::{STOP, VERBOSE, blog, status};
-use fgipsec_core::protocol::{BackendEvent, BackendRequest};
+use gatelinkvpn_core::protocol::{BackendEvent, BackendRequest};
 use std::io::BufRead;
 use std::sync::atomic::Ordering;
 
@@ -35,7 +35,7 @@ fn prepare() -> Result<(), String> {
     Ok(())
 }
 
-/// Entry point for `fgipsec --backend`, run as root: read the request, then run the session with `run`.
+/// Entry point for `gatelinkvpn --backend`, run as root: read the request, then run the session with `run`.
 pub fn privileged_main(run: fn(&BackendRequest) -> Result<(), String>) -> i32 {
     if let Err(message) = prepare() {
         status(BackendEvent::Error { message });

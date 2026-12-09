@@ -1,5 +1,5 @@
 [package]
-name = "fgipsec-strongswan"
+name = "gatelinkvpn-strongswan"
 description = "strongSwan engine: VICI client and private charon lifecycle"
 version.workspace = true
 edition.workspace = true
@@ -11,7 +11,7 @@ license.workspace = true
 fuzzing = []
 
 [dependencies]
-fgipsec-core.workspace = true
+gatelinkvpn-core.workspace = true
 serde.workspace = true
 serde_vici.workspace = true
 vec1.workspace = true

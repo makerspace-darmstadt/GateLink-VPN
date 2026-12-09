@@ -6,10 +6,10 @@
 
 use crate::peer;
 use crate::service::{self, State};
-use fgipsec_core::engine::HelperLauncher;
-use fgipsec_core::protocol::BackendRequest;
-use fgipsec_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump};
-use fgipsec_strongswan::charon;
+use gatelinkvpn_core::engine::HelperLauncher;
+use gatelinkvpn_core::protocol::BackendRequest;
+use gatelinkvpn_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump};
+use gatelinkvpn_strongswan::charon;
 use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
@@ -24,7 +24,7 @@ pub struct Daemon;
 const FIRST_LINE: Duration = Duration::from_secs(10);
 
 fn not_installed() -> String {
-    fgipsec_core::diag(
+    gatelinkvpn_core::diag(
         "error",
         "the VPN helper isn't installed",
         "it sets up the tunnel with system rights; the app itself has none",
@@ -124,7 +124,7 @@ fn connect_soon(socket: &Path) -> std::io::Result<UnixStream> {
 
 /// The helper was taken out to be registered anew, and macOS hasn't accepted it again yet.
 fn set_up_again() -> String {
-    fgipsec_core::diag(
+    gatelinkvpn_core::diag(
         "error",
         "the VPN helper is being set up again",
         "it couldn't be reached, so the app registered it anew; macOS needs a moment before it accepts that",
@@ -134,7 +134,7 @@ fn set_up_again() -> String {
 
 /// The helper is registered and allowed, and macOS doesn't start it, also not after a new registration.
 fn not_running() -> String {
-    fgipsec_core::diag(
+    gatelinkvpn_core::diag(
         "error",
         "the VPN helper isn't running",
         "macOS has it registered and doesn't start it; that happens after the app was replaced by another version",
@@ -157,7 +157,7 @@ fn usable(state: State) -> Result<(), String> {
         State::Enabled => Ok(()),
         State::NeedsApproval => {
             service::open_settings();
-            Err(fgipsec_core::diag(
+            Err(gatelinkvpn_core::diag(
                 "error",
                 "the VPN helper isn't allowed yet",
                 "macOS asks you once before an app may run a helper with system rights",
@@ -165,7 +165,7 @@ fn usable(state: State) -> Result<(), String> {
                  connect again",
             ))
         }
-        State::Missing(why) => Err(fgipsec_core::diag(
+        State::Missing(why) => Err(gatelinkvpn_core::diag(
             "error",
             "the VPN helper couldn't be set up",
             &why,
@@ -223,7 +223,7 @@ fn run_on(
             send(Event::Log(abandoned_note()));
             Ok(())
         }
-        Pumped::NoAnswer => Err(fgipsec_core::diag(
+        Pumped::NoAnswer => Err(gatelinkvpn_core::diag(
             "error",
             "the VPN helper doesn't answer",
             "macOS didn't start it. That happens when this copy of the app isn't the one the helper was allowed \
@@ -236,8 +236,8 @@ fn run_on(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgipsec_core::protocol::BackendEvent;
-    use fgipsec_core::session::Event;
+    use gatelinkvpn_core::protocol::BackendEvent;
+    use gatelinkvpn_core::session::Event;
     use std::io::{BufRead, BufReader};
     use std::os::unix::net::UnixListener;
     use std::sync::{Arc, Mutex};
@@ -262,7 +262,7 @@ mod tests {
             writeln!(s, "{}", BackendEvent::Disconnected.to_line()).unwrap();
             (request, control)
         });
-        let req: BackendRequest = fgipsec_core::protocol::sample_request();
+        let req: BackendRequest = gatelinkvpn_core::protocol::sample_request();
         let control = Arc::new(Control::default());
         let events = Arc::new(Mutex::new(Vec::new()));
         let (ev, ct) = (events.clone(), control.clone());
@@ -330,7 +330,7 @@ mod tests {
         let path = dir.join("s");
         let _ = std::fs::remove_file(&path);
         let _listener = UnixListener::bind(&path).unwrap();
-        let req: BackendRequest = fgipsec_core::protocol::sample_request();
+        let req: BackendRequest = gatelinkvpn_core::protocol::sample_request();
         let e = run_at(
             &path,
             false,
@@ -347,9 +347,9 @@ mod tests {
 
     #[test]
     fn no_socket_means_the_helper_isnt_installed() {
-        let req: BackendRequest = fgipsec_core::protocol::sample_request();
+        let req: BackendRequest = gatelinkvpn_core::protocol::sample_request();
         let e = run_at(
-            Path::new("/nonexistent/fgipsec.sock"),
+            Path::new("/nonexistent/gatelinkvpn.sock"),
             true,
             FIRST_LINE,
             &req,

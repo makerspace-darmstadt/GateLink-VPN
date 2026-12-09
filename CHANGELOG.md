@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- **The project is now called GateLink VPN** (before: FG IPsec Client). The program, the packages, the settings
+  folder and the keychain entries carry the new name.
+- Coming from 0.4.0 or earlier: the Linux packages and the Windows installer replace the old version. On macOS,
+  move the old app to the Trash yourself. Connections are not carried over: export them in the old version and
+  import them in the new one, and enter passwords and keys again.
+
 ## 0.4.0 (2026-12-09)
 
 ### New

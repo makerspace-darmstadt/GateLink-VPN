@@ -6,7 +6,7 @@
 //! from root without asking polkit, so they run before the privilege drop. Without resolved there is nothing to route:
 //! resolvconf then makes the VPN servers the system's servers anyway.
 
-use fgipsec_core::net::DnsName;
+use gatelinkvpn_core::net::DnsName;
 
 #[zbus::proxy(
     interface = "org.freedesktop.resolve1.Manager",

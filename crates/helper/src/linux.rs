@@ -3,13 +3,13 @@
 //! SAs; we add the xfrm interface, routes and DNS, then drop to the user + CAP_NET_ADMIN.
 
 use crate::session::{self, bdbg, blog, status};
-use fgipsec_core::engine::TunnelOpts;
-use fgipsec_core::net::{IfName, Transport};
-use fgipsec_core::protocol::{BackendEvent, BackendRequest};
-use fgipsec_platform_linux::tunnel::Tunnel;
-use fgipsec_platform_linux::{netlink, privdrop, systemd};
-use fgipsec_strongswan::StrongswanEngine;
-use fgipsec_strongswan::charon::{self, ConnParams};
+use gatelinkvpn_core::engine::TunnelOpts;
+use gatelinkvpn_core::net::{IfName, Transport};
+use gatelinkvpn_core::protocol::{BackendEvent, BackendRequest};
+use gatelinkvpn_platform_linux::tunnel::Tunnel;
+use gatelinkvpn_platform_linux::{netlink, privdrop, systemd};
+use gatelinkvpn_strongswan::StrongswanEngine;
+use gatelinkvpn_strongswan::charon::{self, ConnParams};
 use std::time::Duration;
 
 pub(crate) fn run_privileged(r: &BackendRequest) -> Result<(), String> {

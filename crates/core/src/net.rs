@@ -1124,7 +1124,7 @@ mod tests {
 
     #[test]
     fn ifname_accepts_normal_names_only() {
-        for ok in ["fgipsec0", "vpn_1", "a", "wg-office", "abcdefghijklmno"] {
+        for ok in ["gatelinkvpn0", "vpn_1", "a", "wg-office", "abcdefghijklmno"] {
             assert!(ok.parse::<IfName>().is_ok(), "{ok}");
         }
         for bad in [
@@ -1136,7 +1136,7 @@ mod tests {
             "a/b",
             "a:b",
             "abcdefghijklmnop",
-            "fgipsec0\n",
+            "gatelinkvpn0\n",
             "é",
         ] {
             assert!(bad.parse::<IfName>().is_err(), "{bad:?}");
@@ -1318,8 +1318,8 @@ mod tests {
             "10.0.0.0/8"
         );
         assert_eq!(
-            serde_json::to_string(&"fgipsec0".parse::<IfName>().unwrap()).unwrap(),
-            "\"fgipsec0\""
+            serde_json::to_string(&"gatelinkvpn0".parse::<IfName>().unwrap()).unwrap(),
+            "\"gatelinkvpn0\""
         );
     }
 

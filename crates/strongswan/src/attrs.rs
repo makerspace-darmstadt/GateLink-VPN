@@ -3,7 +3,7 @@
 //! configuration attributes stock strongSwan doesn't request, one `<type> <hex>` line each. The file is written by
 //! charon from what the gateway sent, so every line is checked and anything else is skipped.
 
-use fgipsec_core::net::{DnsName, Ipv4Net, Ipv6Net};
+use gatelinkvpn_core::net::{DnsName, Ipv4Net, Ipv6Net};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn no_file_means_no_networks() {
         assert_eq!(
-            read(Path::new("/nonexistent/fgipsec-attrs"), &|_| {}),
+            read(Path::new("/nonexistent/gatelinkvpn-attrs"), &|_| {}),
             Pushed::default()
         );
     }

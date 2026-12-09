@@ -2,10 +2,10 @@
 //! How the app starts the privileged helper on Linux: `pkexec <this binary> --backend`. The request goes to its
 //! stdin, which then stays open as the control channel; stdout carries events and log lines, stderr log lines.
 
-use fgipsec_core::engine::HelperLauncher;
-use fgipsec_core::protocol::BackendRequest;
-use fgipsec_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump};
-use fgipsec_strongswan::charon;
+use gatelinkvpn_core::engine::HelperLauncher;
+use gatelinkvpn_core::protocol::BackendRequest;
+use gatelinkvpn_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump};
+use gatelinkvpn_strongswan::charon;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};

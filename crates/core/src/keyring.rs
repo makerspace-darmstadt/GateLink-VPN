@@ -53,7 +53,7 @@ pub trait SecretStore {
 
 /// Item label shown in Seahorse / KWallet / KeePassXC.
 pub fn item_label(profile_name: &str, kind: Kind) -> String {
-    format!("FG IPsec Client: {profile_name} ({})", kind.name())
+    format!("GateLink VPN: {profile_name} ({})", kind.name())
 }
 
 #[derive(PartialEq)]
@@ -581,7 +581,7 @@ mod tests {
             Some("k")
         );
         let (label, _) = store.items.borrow()[&(cfg.profiles[0].id.clone(), "psk")].clone();
-        assert_eq!(label, "FG IPsec Client: Office (PSK)");
+        assert_eq!(label, "GateLink VPN: Office (PSK)");
     }
 
     #[test]
@@ -681,10 +681,10 @@ mod tests {
     /// Talks to the real login keychain.
     #[cfg(target_os = "macos")]
     #[test]
-    #[ignore = "writes to the login keychain: cargo test -p fgipsec-core keychain -- --ignored"]
+    #[ignore = "writes to the login keychain: cargo test -p gatelinkvpn-core keychain -- --ignored"]
     fn keychain_roundtrip() {
         let s = KeychainStore;
-        let id = "fgipsec-test-0000";
+        let id = "gatelinkvpn-test-0000";
         s.delete_profile(id).unwrap();
         assert_eq!(s.get(id, Kind::Psk).unwrap(), None);
         s.set(id, Kind::Psk, &item_label("test", Kind::Psk), "s3cret")
@@ -719,7 +719,7 @@ mod tests {
     fn secret_service_roundtrip() {
         use super::secret_service::attrs;
         let s = SecretServiceStore::connect().unwrap_or_else(|u| panic!("{}", u.message()));
-        let id = "fgipsec-test-0000";
+        let id = "gatelinkvpn-test-0000";
         let label = item_label("test", Kind::Psk);
         s.set(id, Kind::Psk, &label, "s3cret").unwrap();
         assert_eq!(s.get(id, Kind::Psk).unwrap().as_deref(), Some("s3cret"));
@@ -731,7 +731,7 @@ mod tests {
         assert_eq!(items.len(), 1, "replaced, not duplicated");
         assert_eq!(
             items[0].get_label().unwrap(),
-            "FG IPsec Client: renamed (PSK)",
+            "GateLink VPN: renamed (PSK)",
             "label follows a rename"
         );
         s.set(

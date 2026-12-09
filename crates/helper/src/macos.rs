@@ -3,12 +3,12 @@
 //! we give that device its address and routes and set up DNS. It stays root: routes are removed at the end.
 
 use crate::session::{self, bdbg, blog, status};
-use fgipsec_core::engine::TunnelOpts;
-use fgipsec_core::protocol::{BackendEvent, BackendRequest};
-use fgipsec_platform_macos::route;
-use fgipsec_platform_macos::tunnel::Tunnel;
-use fgipsec_strongswan::StrongswanEngine;
-use fgipsec_strongswan::charon::{self, ConnParams};
+use gatelinkvpn_core::engine::TunnelOpts;
+use gatelinkvpn_core::protocol::{BackendEvent, BackendRequest};
+use gatelinkvpn_platform_macos::route;
+use gatelinkvpn_platform_macos::tunnel::Tunnel;
+use gatelinkvpn_strongswan::StrongswanEngine;
+use gatelinkvpn_strongswan::charon::{self, ConnParams};
 use std::time::Duration;
 
 pub(crate) fn run_privileged(r: &BackendRequest) -> Result<(), String> {

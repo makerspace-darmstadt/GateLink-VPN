@@ -5,8 +5,8 @@
 
 use crate::dns::Resolver;
 use crate::route::{self, Kept};
-use fgipsec_core::engine::{Established, TunnelDevice, TunnelOpts};
-use fgipsec_core::net::{IfName, Ipv4Net, Ipv6Net};
+use gatelinkvpn_core::engine::{Established, TunnelDevice, TunnelOpts};
+use gatelinkvpn_core::net::{IfName, Ipv4Net, Ipv6Net};
 use std::net::IpAddr;
 
 pub struct Tunnel {

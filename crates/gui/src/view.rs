@@ -53,7 +53,7 @@ impl App {
             .show(root, |ui| {
                 ui.horizontal(|ui| {
                     theme::logo(ui, 28.0);
-                    ui.label(theme::title(ui, "FG IPsec Client", 16.0));
+                    ui.label(theme::title(ui, "GateLink VPN", 16.0));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if theme::icon_button(ui, icon::SETTINGS, "Settings", self.show_settings)
                             .clicked()
@@ -654,7 +654,7 @@ impl App {
             ui.spacing_mut().item_spacing.y = 8.0;
             theme::logo(ui, 56.0);
             ui.add_space(6.0);
-            ui.label(theme::title(ui, "Welcome to FG IPsec Client", 22.0));
+            ui.label(theme::title(ui, "Welcome to GateLink VPN", 22.0));
             ui.label(theme::caption(ui, "Set up your first VPN connection."));
         });
         ui.add_space(10.0);
@@ -1282,7 +1282,7 @@ impl App {
         ui.add_space(2.0);
         ui.label(theme::weak(
             ui,
-            format!("FG IPsec Client {}", env!("CARGO_PKG_VERSION")),
+            format!("GateLink VPN {}", env!("CARGO_PKG_VERSION")),
         ));
     }
 }

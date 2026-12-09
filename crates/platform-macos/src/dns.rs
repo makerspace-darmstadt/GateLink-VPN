@@ -11,13 +11,13 @@ use core_foundation::base::{CFType, TCFType};
 use core_foundation::dictionary::CFDictionary;
 use core_foundation::number::CFNumber;
 use core_foundation::string::{CFString, CFStringRef};
-use fgipsec_core::net::DnsName;
+use gatelinkvpn_core::net::DnsName;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::net::{IpAddr, Ipv4Addr};
 
-const KEY: &str = "State:/Network/Service/fgipsec/DNS";
+const KEY: &str = "State:/Network/Service/gatelinkvpn/DNS";
 /// Our service's name in the store.
-const SERVICE: &str = "fgipsec";
+const SERVICE: &str = "gatelinkvpn";
 /// The tunnel's IPv4 entry, for a network that has no IPv4 of its own (IPv6 only, the gateway reached through
 /// NAT64). Without a main IPv4 service macOS marks every resolver "AAAA only" and gives programs no IPv4 address
 /// for any name: the VPN's names resolve in `dscacheutil` and nowhere else. Only an entry with a router counts
@@ -35,8 +35,8 @@ const SERVICE: &str = "fgipsec";
 /// before, and nothing else changes. Tried on such a network, 2026-12-06 and 12-07: address only, rank "Never"
 /// or "Last" with a plain DNS entry, and a device without `ConfirmedServiceID` all leave the resolvers
 /// "AAAA only".
-const KEY4: &str = "State:/Network/Service/fgipsec/IPv4";
-const KEY_RANK: &str = "State:/Network/Service/fgipsec";
+const KEY4: &str = "State:/Network/Service/gatelinkvpn/IPv4";
+const KEY_RANK: &str = "State:/Network/Service/gatelinkvpn";
 const GLOBAL4: &str = "State:/Network/Global/IPv4";
 
 #[link(name = "SystemConfiguration", kind = "framework")]
@@ -69,7 +69,7 @@ fn last_error() -> String {
 /// Whether the system has a main IPv4 service: a network with IPv4 and a router. Without one, programs get no
 /// IPv4 address for a name (see `KEY4`). True when configd can't be asked.
 pub fn network_has_ipv4() -> bool {
-    let name = CFString::new("fgipsec");
+    let name = CFString::new("gatelinkvpn");
     let key = CFString::new(GLOBAL4);
     // SAFETY: valid CFStrings; no callout and no context, which the API allows; both results are checked and
     // released once

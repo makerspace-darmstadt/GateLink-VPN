@@ -22,7 +22,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// A new profile's xfrm interface.
-pub const DEFAULT_IFNAME: &str = "fgipsec0";
+pub const DEFAULT_IFNAME: &str = "gatelinkvpn0";
 
 /// Groups shown by the official client but not implemented here (rendered disabled).
 pub const DH_UNSUPPORTED: [u16; 8] = [1, 2, 5, 15, 16, 17, 18, 31];
@@ -929,8 +929,8 @@ impl Paths {
             None => own.unwrap_or_else(|| xdg_dir(None, home.clone(), fallback)),
         };
         Self {
-            config_dir: dir("XDG_CONFIG_HOME", ".config", config).join("fgipsec"),
-            state_dir: dir("XDG_STATE_HOME", ".local/state", state).join("fgipsec"),
+            config_dir: dir("XDG_CONFIG_HOME", ".config", config).join("gatelinkvpn"),
+            state_dir: dir("XDG_STATE_HOME", ".local/state", state).join("gatelinkvpn"),
         }
     }
     pub fn config_file(&self) -> PathBuf {
@@ -952,7 +952,7 @@ impl Paths {
 }
 
 /// The account each connection last signed in with over SSO, by profile id. The FortiGate's callback can't be tied to
-/// the login FG IPsec Client started (the FortiGate builds the URL), so a forged one would sign you in as someone else; a
+/// the login GateLink VPN started (the FortiGate builds the URL), so a forged one would sign you in as someone else; a
 /// change of account is shown as a warning. Its own file: it changes on every login, not on Save.
 #[derive(Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SsoUsers(BTreeMap<String, String>);
@@ -1034,7 +1034,7 @@ pub fn parse_profile(s: &str) -> Result<Profile, String> {
             .find(|k| k.id() == id)
             .ok_or_else(|| {
                 format!(
-                    "Unknown connection type {id:?}. FG IPsec Client knows {}.",
+                    "Unknown connection type {id:?}. GateLink VPN knows {}.",
                     Kind::ALL.map(Kind::id).join(", ")
                 )
             })?,
@@ -1585,7 +1585,7 @@ mod tests {
         fn new() -> Self {
             static N: AtomicUsize = AtomicUsize::new(0);
             let dir = std::env::temp_dir().join(format!(
-                "fgipsec-cfg-{}-{}",
+                "gatelinkvpn-cfg-{}-{}",
                 std::process::id(),
                 N.fetch_add(1, Ordering::SeqCst)
             ));
@@ -2087,9 +2087,7 @@ mod tests {
         );
         let e = parse_profile("type = \"wireguard\"\n").unwrap_err();
         assert!(
-            e.contains(
-                "Unknown connection type \"wireguard\". FG IPsec Client knows fortigate-ikev2."
-            ),
+            e.contains("Unknown connection type \"wireguard\". GateLink VPN knows fortigate-ikev2."),
             "{e}"
         );
         assert!(parse_profile("type = 1\n").unwrap_err().contains("type"));
@@ -2459,7 +2457,7 @@ mod tests {
         std::fs::create_dir_all(&t.paths.config_dir).unwrap();
         std::fs::write(
             t.paths.config_file(),
-            "uid = \"0123456789ABCDEF0123456789ABCDEF\"\nlog_file = \"~/fgipsec.log\"\n",
+            "uid = \"0123456789ABCDEF0123456789ABCDEF\"\nlog_file = \"~/gatelinkvpn.log\"\n",
         )
         .unwrap();
         let l = Config::load_from(&t.paths);

@@ -1,5 +1,5 @@
 [package]
-name = "fgipsec"
+name = "gatelinkvpn"
 description = "FortiGate IPsec (IKEv2) dial-up VPN client with SAML single sign-on"
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-fgipsec-core.workspace = true
+gatelinkvpn-core.workspace = true
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "wayland", "x11"] }
 env_logger = { version = "0.11.11", default-features = false, features = ["auto-color", "humantime"] }
 log = "0.4"
@@ -21,27 +21,27 @@ tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 zeroize = "1.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-fgipsec-helper.workspace = true
-fgipsec-platform-macos.workspace = true
+gatelinkvpn-helper.workspace = true
+gatelinkvpn-platform-macos.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-fgipsec-helper.workspace = true
-fgipsec-platform-linux.workspace = true
-fgipsec-strongswan.workspace = true
+gatelinkvpn-helper.workspace = true
+gatelinkvpn-platform-linux.workspace = true
+gatelinkvpn-strongswan.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-fgipsec-helper.workspace = true
-fgipsec-platform-windows.workspace = true
+gatelinkvpn-helper.workspace = true
+gatelinkvpn-platform-windows.workspace = true
 
 [dev-dependencies]
-fgipsec-core = { workspace = true, features = ["testing"] }
+gatelinkvpn-core = { workspace = true, features = ["testing"] }
 
-# Linux packages (packaging/linux/build.sh). One package: the app and the strongSwan it ships under /usr/lib/fgipsec,
+# Linux packages (packaging/linux/build.sh). One package: the app and the strongSwan it ships under /usr/lib/gatelinkvpn,
 # built by third_party/strongswan/build-linux.sh into target/strongswan first.
 [package.metadata.deb]
-name = "fgipsec"
-maintainer = "FG IPsec Client maintainers"
-copyright = "2026 the FG IPsec Client authors; Archway VPN: 2026 Stijn van Houwelingen, Wilco van Beijnum; strongSwan: its authors (GPL-2.0-or-later)"
+name = "gatelinkvpn"
+maintainer = "GateLink VPN maintainers"
+copyright = "2026 the GateLink VPN authors; Archway VPN: 2026 Stijn van Houwelingen, Wilco van Beijnum; strongSwan: its authors (GPL-2.0-or-later)"
 extended-description = """\
 IPsec (IKEv2) client for FortiGate dial-up VPNs with SAML single sign-on, \
 post-quantum key exchange (ML-KEM) and IKE over UDP or TCP. Connections run \
@@ -49,6 +49,9 @@ on a private strongSwan that comes with this package; root is asked for \
 through pkexec only while the tunnel is being set up."""
 section = "net"
 priority = "optional"
+# the package was called fgipsec up to 0.4.0: installing this one removes it
+conflicts = "fgipsec"
+replaces = "fgipsec"
 depends = [
     # dlopen()ed by winit/glutin/zbus
     "libegl1",
@@ -79,52 +82,56 @@ depends = [
 recommends = ["libgl1-mesa-dri", "libegl-mesa0", "systemd-resolved"]
 # target/release is cargo-deb's placeholder for the real target dir; keep it as written
 assets = [
-    ["target/release/fgipsec", "usr/bin/", "755"],
-    ["../../target/strongswan/usr/lib/fgipsec/charon", "usr/lib/fgipsec/", "755"],
-    ["../../target/strongswan/usr/lib/fgipsec/lib/*", "usr/lib/fgipsec/lib/", "644"],
-    ["../../target/strongswan/usr/lib/fgipsec/plugins/*", "usr/lib/fgipsec/plugins/", "644"],
-    ["assets/fgipsec.desktop", "usr/share/applications/", "644"],
-    ["assets/fgipsec.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
-    ["../../packaging/linux/org.fgipsec.helper.policy", "usr/share/polkit-1/actions/", "644"],
-    ["../../LICENSE", "usr/share/doc/fgipsec/", "644"],
-    ["../../NOTICE.md", "usr/share/doc/fgipsec/", "644"],
-    ["../../THIRD-PARTY-NOTICES.txt", "usr/share/doc/fgipsec/", "644"],
-    ["../../LICENSES/Archway-MIT.txt", "usr/share/doc/fgipsec/", "644"],
-    ["../../target/strongswan/strongswan-COPYING", "usr/share/doc/fgipsec/", "644"],
-    ["../../target/strongswan/strongswan-LICENSE", "usr/share/doc/fgipsec/", "644"],
-    ["../../third_party/strongswan/README.md", "usr/share/doc/fgipsec/strongswan-changes.md", "644"],
+    ["target/release/gatelinkvpn", "usr/bin/", "755"],
+    ["../../target/strongswan/usr/lib/gatelinkvpn/charon", "usr/lib/gatelinkvpn/", "755"],
+    ["../../target/strongswan/usr/lib/gatelinkvpn/lib/*", "usr/lib/gatelinkvpn/lib/", "644"],
+    ["../../target/strongswan/usr/lib/gatelinkvpn/plugins/*", "usr/lib/gatelinkvpn/plugins/", "644"],
+    ["assets/gatelinkvpn.desktop", "usr/share/applications/", "644"],
+    ["assets/gatelinkvpn.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../../packaging/linux/de.makerspace-darmstadt.gatelinkvpn.helper.policy", "usr/share/polkit-1/actions/", "644"],
+    ["../../LICENSE", "usr/share/doc/gatelinkvpn/", "644"],
+    ["../../NOTICE.md", "usr/share/doc/gatelinkvpn/", "644"],
+    ["../../THIRD-PARTY-NOTICES.txt", "usr/share/doc/gatelinkvpn/", "644"],
+    ["../../LICENSES/Archway-MIT.txt", "usr/share/doc/gatelinkvpn/", "644"],
+    ["../../target/strongswan/strongswan-COPYING", "usr/share/doc/gatelinkvpn/", "644"],
+    ["../../target/strongswan/strongswan-LICENSE", "usr/share/doc/gatelinkvpn/", "644"],
+    ["../../third_party/strongswan/README.md", "usr/share/doc/gatelinkvpn/strongswan-changes.md", "644"],
     # the bundled fonts' licences
-    ["assets/fonts/IBM-Plex-OFL.txt", "usr/share/doc/fgipsec/", "644"],
-    ["assets/fonts/Lucide-LICENSE.txt", "usr/share/doc/fgipsec/", "644"],
-    ["assets/fonts/NotoEmoji-OFL.txt", "usr/share/doc/fgipsec/", "644"],
+    ["assets/fonts/IBM-Plex-OFL.txt", "usr/share/doc/gatelinkvpn/", "644"],
+    ["assets/fonts/Lucide-LICENSE.txt", "usr/share/doc/gatelinkvpn/", "644"],
+    ["assets/fonts/NotoEmoji-OFL.txt", "usr/share/doc/gatelinkvpn/", "644"],
 ]
 
 [package.metadata.generate-rpm]
-name = "fgipsec"
+name = "gatelinkvpn"
 summary = "FortiGate IPsec (IKEv2) VPN client with SAML single sign-on and post-quantum key exchange"
 # the app, and the strongSwan it ships (which uses the system's OpenSSL here)
 license = "GPL-3.0-or-later AND GPL-2.0-or-later"
 # requires below are complete; rpm's own detection only sees linked libs
 auto-req = "no"
 assets = [
-    { source = "target/release/fgipsec", dest = "/usr/bin/fgipsec", mode = "755" },
-    { source = "target/strongswan/usr/lib/fgipsec/charon", dest = "/usr/lib/fgipsec/charon", mode = "755" },
-    { source = "target/strongswan/usr/lib/fgipsec/lib/*", dest = "/usr/lib/fgipsec/lib/", mode = "755" },
-    { source = "target/strongswan/usr/lib/fgipsec/plugins/*", dest = "/usr/lib/fgipsec/plugins/", mode = "755" },
-    { source = "crates/gui/assets/fgipsec.desktop", dest = "/usr/share/applications/fgipsec.desktop", mode = "644" },
-    { source = "crates/gui/assets/fgipsec.svg", dest = "/usr/share/icons/hicolor/scalable/apps/fgipsec.svg", mode = "644" },
-    { source = "packaging/linux/org.fgipsec.helper.policy", dest = "/usr/share/polkit-1/actions/org.fgipsec.helper.policy", mode = "644" },
-    { source = "LICENSE", dest = "/usr/share/licenses/fgipsec/LICENSE", mode = "644", doc = true },
-    { source = "NOTICE.md", dest = "/usr/share/licenses/fgipsec/NOTICE.md", mode = "644", doc = true },
-    { source = "THIRD-PARTY-NOTICES.txt", dest = "/usr/share/licenses/fgipsec/THIRD-PARTY-NOTICES.txt", mode = "644", doc = true },
-    { source = "LICENSES/Archway-MIT.txt", dest = "/usr/share/licenses/fgipsec/Archway-MIT.txt", mode = "644", doc = true },
-    { source = "target/strongswan/strongswan-COPYING", dest = "/usr/share/licenses/fgipsec/strongswan-COPYING", mode = "644", doc = true },
-    { source = "target/strongswan/strongswan-LICENSE", dest = "/usr/share/licenses/fgipsec/strongswan-LICENSE", mode = "644", doc = true },
-    { source = "third_party/strongswan/README.md", dest = "/usr/share/doc/fgipsec/strongswan-changes.md", mode = "644", doc = true },
-    { source = "crates/gui/assets/fonts/IBM-Plex-OFL.txt", dest = "/usr/share/licenses/fgipsec/IBM-Plex-OFL.txt", mode = "644", doc = true },
-    { source = "crates/gui/assets/fonts/Lucide-LICENSE.txt", dest = "/usr/share/licenses/fgipsec/Lucide-LICENSE.txt", mode = "644", doc = true },
-    { source = "crates/gui/assets/fonts/NotoEmoji-OFL.txt", dest = "/usr/share/licenses/fgipsec/NotoEmoji-OFL.txt", mode = "644", doc = true },
+    { source = "target/release/gatelinkvpn", dest = "/usr/bin/gatelinkvpn", mode = "755" },
+    { source = "target/strongswan/usr/lib/gatelinkvpn/charon", dest = "/usr/lib/gatelinkvpn/charon", mode = "755" },
+    { source = "target/strongswan/usr/lib/gatelinkvpn/lib/*", dest = "/usr/lib/gatelinkvpn/lib/", mode = "755" },
+    { source = "target/strongswan/usr/lib/gatelinkvpn/plugins/*", dest = "/usr/lib/gatelinkvpn/plugins/", mode = "755" },
+    { source = "crates/gui/assets/gatelinkvpn.desktop", dest = "/usr/share/applications/gatelinkvpn.desktop", mode = "644" },
+    { source = "crates/gui/assets/gatelinkvpn.svg", dest = "/usr/share/icons/hicolor/scalable/apps/gatelinkvpn.svg", mode = "644" },
+    { source = "packaging/linux/de.makerspace-darmstadt.gatelinkvpn.helper.policy", dest = "/usr/share/polkit-1/actions/de.makerspace-darmstadt.gatelinkvpn.helper.policy", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/licenses/gatelinkvpn/LICENSE", mode = "644", doc = true },
+    { source = "NOTICE.md", dest = "/usr/share/licenses/gatelinkvpn/NOTICE.md", mode = "644", doc = true },
+    { source = "THIRD-PARTY-NOTICES.txt", dest = "/usr/share/licenses/gatelinkvpn/THIRD-PARTY-NOTICES.txt", mode = "644", doc = true },
+    { source = "LICENSES/Archway-MIT.txt", dest = "/usr/share/licenses/gatelinkvpn/Archway-MIT.txt", mode = "644", doc = true },
+    { source = "target/strongswan/strongswan-COPYING", dest = "/usr/share/licenses/gatelinkvpn/strongswan-COPYING", mode = "644", doc = true },
+    { source = "target/strongswan/strongswan-LICENSE", dest = "/usr/share/licenses/gatelinkvpn/strongswan-LICENSE", mode = "644", doc = true },
+    { source = "third_party/strongswan/README.md", dest = "/usr/share/doc/gatelinkvpn/strongswan-changes.md", mode = "644", doc = true },
+    { source = "crates/gui/assets/fonts/IBM-Plex-OFL.txt", dest = "/usr/share/licenses/gatelinkvpn/IBM-Plex-OFL.txt", mode = "644", doc = true },
+    { source = "crates/gui/assets/fonts/Lucide-LICENSE.txt", dest = "/usr/share/licenses/gatelinkvpn/Lucide-LICENSE.txt", mode = "644", doc = true },
+    { source = "crates/gui/assets/fonts/NotoEmoji-OFL.txt", dest = "/usr/share/licenses/gatelinkvpn/NotoEmoji-OFL.txt", mode = "644", doc = true },
 ]
+
+# the package was called fgipsec up to 0.4.0: installing this one removes it
+[package.metadata.generate-rpm.obsoletes]
+fgipsec = "*"
 
 [package.metadata.generate-rpm.requires]
 # dlopen()ed by winit/glutin/zbus

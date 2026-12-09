@@ -39,7 +39,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 /// The service's pipe.
-pub const NAME: &str = r"\\.\pipe\fgipsec-helper";
+pub const NAME: &str = r"\\.\pipe\gatelinkvpn-helper";
 /// Everything for the system and administrators; reading and writing for users logged in at this PC
 /// (interactive), which leaves out services and network logons.
 const SDDL: &str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)";

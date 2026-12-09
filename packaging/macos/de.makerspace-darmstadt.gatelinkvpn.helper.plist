@@ -3,18 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>org.fgipsec.helper</string>
-    <!-- relative to the app bundle: the app registers this file with SMAppService, wherever the bundle is -->
-    <key>BundleProgram</key>
-    <string>Contents/MacOS/fgipsec</string>
+    <string>de.makerspace-darmstadt.gatelinkvpn.helper</string>
     <key>ProgramArguments</key>
     <array>
-        <string>fgipsec</string>
+        <string>/Library/PrivilegedHelperTools/de.makerspace-darmstadt.gatelinkvpn.helper</string>
         <string>--daemon</string>
-    </array>
-    <key>AssociatedBundleIdentifiers</key>
-    <array>
-        <string>org.fgipsec.app</string>
     </array>
     <!-- launchd listens; the helper starts on the first connection and exits when idle.
          Mode 0666 (438): any local process may connect, the helper decides per connection whom it serves. -->
@@ -23,13 +16,13 @@
         <key>Listener</key>
         <dict>
             <key>SockPathName</key>
-            <string>/var/run/fgipsec.sock</string>
+            <string>/var/run/gatelinkvpn.sock</string>
             <key>SockPathMode</key>
             <integer>438</integer>
         </dict>
     </dict>
     <key>StandardErrorPath</key>
-    <string>/var/log/fgipsec-helper.log</string>
+    <string>/var/log/gatelinkvpn-helper.log</string>
     <key>ProcessType</key>
     <string>Interactive</string>
 </dict>

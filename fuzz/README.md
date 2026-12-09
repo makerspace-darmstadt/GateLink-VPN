@@ -2,7 +2,7 @@
 
 libFuzzer targets (cargo-fuzz) for everything that parses bytes from outside the process: charon's VICI socket, the
 FortiGate's and AIA servers' HTTP answers and certificates, shared profile files, the GUI ↔ helper JSON lines and the
-browser's callback request. The targets build against `fgipsec-core` and `fgipsec-strongswan` (its `fuzzing` feature
+browser's callback request. The targets build against `gatelinkvpn-core` and `gatelinkvpn-strongswan` (its `fuzzing` feature
 opens one test entry point); they run on Linux, where the charon code is built.
 
 ## Setup
@@ -22,7 +22,7 @@ libFuzzer's runtime is C++, so it needs a C++ compiler and libstdc++ to link aga
 From this directory (`fuzz/`). Keep the build output off tmpfs: pass a target dir on disk.
 
 ```bash
-export FUZZ_TARGET_DIR=~/.cache/fgipsec-fuzz/target
+export FUZZ_TARGET_DIR=~/.cache/gatelinkvpn-fuzz/target
 cargo +nightly fuzz list
 cargo +nightly fuzz run profile_toml --target-dir $FUZZ_TARGET_DIR -- -max_total_time=300 -dict=dict/toml.dict
 ```
