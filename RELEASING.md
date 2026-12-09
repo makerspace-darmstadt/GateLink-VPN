@@ -6,7 +6,8 @@ the sources and a `SHA256SUMS` file. A person reads the draft and publishes it.
 
 ## A release
 
-1. Add the version's section to `CHANGELOG.md` (`## 1.2.3 (date)`); it becomes the release's text.
+1. In `CHANGELOG.md`, turn the heading `## Unreleased` into `## 1.2.3 (date)`; the section becomes the
+   release's text.
 2. Set the version, commit and tag:
 
    ```bash

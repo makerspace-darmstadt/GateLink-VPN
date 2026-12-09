@@ -9,6 +9,8 @@ edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/makerspace-darmstadt/GateLink-VPN"
+# nothing here goes to crates.io
+publish = false
 
 [workspace.dependencies]
 gatelinkvpn-core = { path = "crates/core" }

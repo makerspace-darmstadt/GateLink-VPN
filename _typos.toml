@@ -1,7 +1,11 @@
 [default.extend-words]
 # netlink: output interface (RTA_OIF)
 oif = "oif"
+# pthreads: a thread's cancelability (strongSwan's thread_cancelability)
+cancelability = "cancelability"
+# Windows security descriptors: BA is the built-in administrators group
+ba = "ba"
 
 [files]
-# fuzz seeds are machine input (base64, binary), not text
-extend-exclude = ["fuzz/corpus/", "fuzz/regressions/"]
+# fuzz seeds are machine input (base64, binary); the notices are other projects' licence texts, copied as they are
+extend-exclude = ["fuzz/corpus/", "fuzz/regressions/", "THIRD-PARTY-NOTICES.txt"]

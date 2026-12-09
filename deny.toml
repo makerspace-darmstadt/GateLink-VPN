@@ -37,6 +37,8 @@ allow = [
 # the egui/winit stack pulls in a few crates twice; worth knowing, not worth failing over
 multiple-versions = "warn"
 wildcards = "deny"
+# the workspace's own crates name each other by path; none of them is published
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

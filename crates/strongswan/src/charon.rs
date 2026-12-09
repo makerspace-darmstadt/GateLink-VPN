@@ -1282,7 +1282,7 @@ pub fn connect(
 }
 
 /// The DNS servers that strongSwan's `resolve` plugin says it installed, from charon's log of the connection
-/// attempt ("installing DNS server 10.1.2.3 via resolvconf", or "... to <file>"), without repeats. A plugin whose
+/// attempt ("installing DNS server 10.1.2.3 via resolvconf", or "... to `<file>`"), without repeats. A plugin whose
 /// attribute another plugin asked for is never shown it, so the log is the only place to learn them.
 pub fn installed_dns(lines: &[String]) -> Vec<IpAddr> {
     let mut out: Vec<IpAddr> = Vec::new();

@@ -331,7 +331,7 @@ foreign-types-macros 0.2.4: MIT/Apache-2.0
     https://github.com/sfackler/foreign-types
 foreign-types-shared 0.3.1: MIT/Apache-2.0
     https://github.com/sfackler/foreign-types
-form_urlencoded 1.2.2: MIT OR Apache-2.0
+form_urlencoded 1.2.3: MIT OR Apache-2.0
     https://github.com/servo/rust-url
 futures-channel 0.3.34: MIT OR Apache-2.0
     https://github.com/rust-lang/futures-rs
@@ -729,7 +729,7 @@ serde_core 1.0.229: MIT OR Apache-2.0
     https://github.com/serde-rs/serde
 serde_derive 1.0.229: MIT OR Apache-2.0
     https://github.com/serde-rs/serde
-serde_json 1.0.154: MIT OR Apache-2.0
+serde_json 1.0.157: MIT OR Apache-2.0
     https://github.com/serde-rs/json
 serde_repr 0.1.21: MIT OR Apache-2.0
     https://github.com/dtolnay/serde-repr
@@ -839,7 +839,7 @@ universal-hash 0.6.1: MIT OR Apache-2.0
     https://github.com/RustCrypto/traits
 untrusted 0.9.0: ISC
     https://github.com/briansmith/untrusted
-url 2.5.8: MIT OR Apache-2.0
+url 2.5.9: MIT OR Apache-2.0
     https://github.com/servo/rust-url
 utf8_iter 1.0.4: Apache-2.0 OR MIT
     https://github.com/hsivonen/utf8_iter
@@ -1057,7 +1057,7 @@ event-listener-strategy 0.5.4 (LICENSE-APACHE)
 fastrand 2.5.0 (LICENSE-APACHE)
 fixedbitset 0.5.7 (LICENSE-APACHE)
 flate2 1.1.10 (LICENSE-APACHE)
-form_urlencoded 1.2.2 (LICENSE-APACHE)
+form_urlencoded 1.2.3 (LICENSE-APACHE)
 futures-lite 2.6.1 (LICENSE-APACHE)
 gethostname 1.1.0 (LICENSE)
 glow 0.17.0 (LICENSE-APACHE)
@@ -1118,7 +1118,7 @@ tray-icon 0.28.0 (LICENSE-APACHE)
 unicode-properties 0.1.4 (LICENSE-APACHE)
 unicode-segmentation 1.13.3 (LICENSE-APACHE)
 unicode-width 0.2.2 (LICENSE-APACHE)
-url 2.5.8 (LICENSE-APACHE)
+url 2.5.9 (LICENSE-APACHE)
 uuid 1.28.0 (LICENSE-APACHE)
 weezl 0.1.12 (LICENSE-APACHE)
 wl-clipboard-rs 0.9.5 (LICENSE-APACHE)
@@ -1375,7 +1375,7 @@ rustversion 1.0.23 (LICENSE-MIT)
 serde 1.0.229 (LICENSE-MIT)
 serde_core 1.0.229 (LICENSE-MIT)
 serde_derive 1.0.229 (LICENSE-MIT)
-serde_json 1.0.154 (LICENSE-MIT)
+serde_json 1.0.157 (LICENSE-MIT)
 serde_repr 0.1.21 (LICENSE-MIT)
 smol_str 0.2.2 (LICENSE-MIT)
 syn 2.0.119 (LICENSE-MIT)
@@ -1884,7 +1884,7 @@ ryu 1.0.23 (LICENSE-APACHE)
 serde 1.0.229 (LICENSE-APACHE)
 serde_core 1.0.229 (LICENSE-APACHE)
 serde_derive 1.0.229 (LICENSE-APACHE)
-serde_json 1.0.154 (LICENSE-APACHE)
+serde_json 1.0.157 (LICENSE-APACHE)
 serde_repr 0.1.21 (LICENSE-APACHE)
 syn 2.0.119 (LICENSE-APACHE)
 syn 3.0.8 (LICENSE-APACHE)
@@ -5267,7 +5267,7 @@ limitations under the License.
 ====================================================================================================
 idna 1.1.0 (LICENSE-MIT)
 percent-encoding 2.3.2 (LICENSE-MIT)
-url 2.5.8 (LICENSE-MIT)
+url 2.5.9 (LICENSE-MIT)
 ====================================================================================================
 
 Copyright (c) 2013-2025 The rust-url developers
@@ -10560,7 +10560,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ====================================================================================================
-form_urlencoded 1.2.2 (LICENSE-MIT)
+form_urlencoded 1.2.3 (LICENSE-MIT)
 ====================================================================================================
 
 Copyright (c) 2013-2016 The rust-url developers
