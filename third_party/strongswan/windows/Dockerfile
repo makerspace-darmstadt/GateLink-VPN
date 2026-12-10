@@ -6,7 +6,8 @@
 #
 # Result: charon-svc.exe and its DLLs (strongSwan's, OpenSSL's libcrypto), and their licences. wintun.dll is not
 # in here.
-FROM mstorsjo/llvm-mingw:latest AS openssl
+# a dated release and its digest; keep in step with packaging/windows/Dockerfile.build
+FROM mstorsjo/llvm-mingw:20261202@sha256:069f854f06ad67c965ae0760a3f183787572bf8c4e177d33ca413bbf36779475 AS openssl
 ARG OPENSSL_VERSION=3.5.10
 ARG OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 ARG HOST=x86_64-w64-mingw32

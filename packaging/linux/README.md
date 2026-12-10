@@ -15,7 +15,7 @@ From the repository root, in the Debian 12 Rust image (the oldest glibc and Open
 docker run --rm -v "$PWD:/src" -w /src rust:1.96.0-bookworm sh -c 'cargo install --locked cargo-deb@3.8.0 cargo-generate-rpm@0.21.0 && sh packaging/linux/build.sh'
 ```
 
-The packages and `SHA256SUMS` land in `dist/`. CI builds them on every push (`packages` job).
+The packages and `SHA256SUMS` land in `dist/`. On GitHub they are built for a release, from a version tag, and in a rehearsal started by hand (the `release` workflow).
 
 ## Check
 

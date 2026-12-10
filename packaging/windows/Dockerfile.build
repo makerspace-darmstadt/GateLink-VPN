@@ -6,7 +6,9 @@
 #     docker build -f packaging/windows/Dockerfile.build -t gatelinkvpn-win-build packaging/windows
 #     docker run --rm -v "$PWD":/src:ro -v gatelinkvpn-win-target:/target -w /src gatelinkvpn-win-build \
 #         cargo build --release --target x86_64-pc-windows-gnullvm -p gatelinkvpn
-FROM mstorsjo/llvm-mingw:latest
+# a dated release and its digest, so the same sources give the same build; keep in step with
+# third_party/strongswan/windows/Dockerfile and the job "windows-test" in .github/workflows/ci.yml
+FROM mstorsjo/llvm-mingw:20261202@sha256:069f854f06ad67c965ae0760a3f183787572bf8c4e177d33ca413bbf36779475
 ARG RUST_VERSION=1.96.0
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl nasm cmake make wixl >/dev/null \

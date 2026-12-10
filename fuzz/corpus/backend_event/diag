@@ -1,3 +1,0 @@
-error: can't connect without a pre-shared key
-  note: the FortiGate proves who it is with it
-  help: enter it under Connection → Pre-shared Key

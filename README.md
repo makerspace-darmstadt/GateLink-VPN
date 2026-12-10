@@ -192,8 +192,6 @@ FortiGate needs (IPsec over TCP, and the routes and DNS settings the gateway han
 - A small helper with system rights sets up the tunnel, routes and DNS. It takes only checked requests from the
   app, runs no shell, and removes everything again when the connection ends or the app goes away.
 - On macOS and Windows the helper checks the signature of the app that talks to it.
-- The parsers that read outside input (connection files, the sign-on reply, the engine's messages,
-  certificates) have fuzz targets in [`fuzz/`](fuzz/).
 
 ## Build it yourself
 

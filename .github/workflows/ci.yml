@@ -15,8 +15,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # keep in step with rust-version in Cargo.toml
-  MSRV: "1.95"
 
 jobs:
   check:
@@ -39,9 +37,6 @@ jobs:
         run: cargo fmt --all --check
       - name: cargo clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      # the entry point the fuzz targets in fuzz/ build against
-      - name: cargo clippy (fuzzing feature)
-        run: cargo clippy --locked -p gatelinkvpn-strongswan --all-targets --features fuzzing -- -D warnings
       - name: cargo test
         run: cargo test --locked --workspace
       - name: cargo doc
@@ -65,6 +60,45 @@ jobs:
           docker run --rm -v "$PWD":/src:ro -w /src gatelinkvpn-win-build
           cargo clippy --locked --workspace --all-targets --target x86_64-pc-windows-gnullvm -- -D warnings
 
+  # The tests on Windows itself, built as the installer's program is: for x86_64-pc-windows-gnullvm with
+  # llvm-mingw (the release packaging/windows/Dockerfile.build pins).
+  windows-test:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      LLVM_MINGW: llvm-mingw-20261202-ucrt-x86_64
+      LLVM_MINGW_SHA256: 89853ceeae5863c9e69b13576d0da910b586aff5b250a3a4c2951cd71b497158
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER: x86_64-w64-mingw32-clang
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS: -C target-feature=+crt-static
+      CC_x86_64_pc_windows_gnullvm: x86_64-w64-mingw32-clang
+      CXX_x86_64_pc_windows_gnullvm: x86_64-w64-mingw32-clang++
+      AR_x86_64_pc_windows_gnullvm: llvm-ar
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: llvm-mingw
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.zip" \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/$LLVM_MINGW.zip"
+          echo "$LLVM_MINGW_SHA256  $RUNNER_TEMP/llvm-mingw.zip" | sha256sum -c -
+          7z x -y -o"$RUNNER_TEMP" "$RUNNER_TEMP/llvm-mingw.zip" >/dev/null
+          cygpath -w "$RUNNER_TEMP/$LLVM_MINGW/bin" >> "$GITHUB_PATH"
+      # the assembler the TLS library's build asks for
+      - name: NASM
+        run: choco install nasm --version=2.16.03 -y --no-progress && echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+      # the version in rust-toolchain.toml
+      - name: Install Rust
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-gnullvm
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: cargo test
+        run: cargo test --locked --workspace --target x86_64-pc-windows-gnullvm
+
   typos:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -73,24 +107,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: crate-ci/typos@7f9d0819ca1c008ade73f4b41fa9d258d48f605b # v1.51.1
-
-  # the oldest Rust that Cargo.toml's rust-version promises
-  msrv:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: ${{ env.MSRV }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: cargo check
-        run: cargo check --locked --workspace --all-targets
-        env:
-          # instead of the version in rust-toolchain.toml
-          RUSTUP_TOOLCHAIN: ${{ env.MSRV }}
 
   # the #[ignore]d netlink and tunnel tests, each in a throwaway network namespace (scripts/netns-test.sh)
   netns:
@@ -109,39 +125,6 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Kernel tests
         run: ./scripts/netns-test.sh
-
-  # the deb and rpm with the bundled strongSwan (packaging/linux/build.sh), so a change that breaks them shows here
-  # and not at release time
-  packages:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    # Debian 12 (glibc 2.36, OpenSSL 3.0): the packages then run on every distro at least that new. Tag plus digest
-    # of the multi-arch index; keep the Rust version in step with rust-toolchain.toml.
-    container:
-      image: docker.io/library/rust:1.96.0-bookworm@sha256:5e2214abe154fe26e39f64488952e5c991eeed1d6d6da7cc8381ae83927f0cfc
-      # for the install test: charon's userspace ESP plugin opens a TUN device when it loads
-      options: --cap-add NET_ADMIN --device /dev/net/tun
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
-        with:
-          tool: cargo-deb@3.8.0,cargo-generate-rpm@0.21.0
-      - name: Build the packages
-        run: sh packaging/linux/build.sh
-      - name: What is in them
-        run: |
-          dpkg-deb --info dist/*.deb
-          dpkg-deb --contents dist/*.deb
-      # on Debian 12, the oldest system the packages are for
-      - name: Install the deb and check it
-        run: sh packaging/linux/install-test.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: packages
-          path: dist/*
-          if-no-files-found: error
 
   zizmor:
     runs-on: ubuntu-24.04

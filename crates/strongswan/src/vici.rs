@@ -252,8 +252,8 @@ impl Vici {
         Ok(Self { stream })
     }
 
-    /// A client on an already connected stream: the tests and fuzz targets put a fake charon on the other end.
-    #[cfg(any(test, feature = "fuzzing"))]
+    /// A client on an already connected stream: the tests put a fake charon on the other end.
+    #[cfg(test)]
     #[allow(dead_code)] // the app itself only connects to a socket path
     pub fn from_stream(stream: Stream) -> Self {
         Self { stream }

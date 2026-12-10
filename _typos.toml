@@ -7,5 +7,5 @@ cancelability = "cancelability"
 ba = "ba"
 
 [files]
-# fuzz seeds are machine input (base64, binary); the notices are other projects' licence texts, copied as they are
-extend-exclude = ["fuzz/corpus/", "fuzz/regressions/", "THIRD-PARTY-NOTICES.txt"]
+# other projects' licence texts, copied as they are
+extend-exclude = ["THIRD-PARTY-NOTICES.txt"]

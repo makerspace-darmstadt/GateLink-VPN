@@ -1,3 +1,0 @@
-description = "Office"
-type = "fortigate-ikev2"
-gateway = "vpn.example.com"

@@ -7,10 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-# exposes parser entry points to the fuzz targets
-fuzzing = []
-
 [dependencies]
 gatelinkvpn-core.workspace = true
 serde.workspace = true
