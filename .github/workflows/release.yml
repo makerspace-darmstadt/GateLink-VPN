@@ -200,10 +200,19 @@ jobs:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
+      # Now, not when the build is through: GitHub's proof for Azure is good for five minutes, the token it
+      # buys for about an hour.
+      - name: Signing token
+        if: github.ref_type == 'tag'
+        run: |
+          (umask 077; az account get-access-token --resource https://codesigning.azure.net \
+            --query accessToken -o tsv > "$RUNNER_TEMP/signing-token")
+          [ -s "$RUNNER_TEMP/signing-token" ]
       - name: Build and sign the installer
         if: github.ref_type == 'tag'
         env:
           SIGN: sh packaging/windows/sign.sh
+          TS_TOKEN_FILE: ${{ runner.temp }}/signing-token
           MANUFACTURER: ${{ secrets.WINDOWS_MANUFACTURER }}
           TS_ENDPOINT: ${{ secrets.TS_ENDPOINT }}
           TS_ACCOUNT: ${{ secrets.TS_ACCOUNT }}
@@ -211,6 +220,9 @@ jobs:
         run: |
           : "${MANUFACTURER:?set the secret WINDOWS_MANUFACTURER in the environment "release"}"
           sh packaging/windows/build.sh
+      - name: Remove the signing token
+        if: always() && github.ref_type == 'tag'
+        run: rm -f "$RUNNER_TEMP/signing-token"
       - name: Build without signing (rehearsal)
         if: github.ref_type != 'tag'
         run: sh packaging/windows/build.sh

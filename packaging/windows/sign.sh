@@ -19,8 +19,15 @@ set -eu
 : "${TS_PROFILE:?set TS_PROFILE to the certificate profile}"
 [ $# -gt 0 ] || { echo "usage: sign.sh <file>..." >&2; exit 1; }
 command -v jsign >/dev/null || { echo "jsign is not installed" >&2; exit 1; }
-token=$(az account get-access-token --resource https://codesigning.azure.net --query accessToken -o tsv) || {
-    echo "no access token: run 'az login' first" >&2; exit 1; }
+# TS_TOKEN_FILE: a file with an access token fetched earlier (the release workflow: its sign-in to Azure is
+# good for five minutes only, less than the build takes)
+if [ -n "${TS_TOKEN_FILE:-}" ]; then
+    token=$(cat "$TS_TOKEN_FILE")
+    [ -n "$token" ] || { echo "TS_TOKEN_FILE: no token in $TS_TOKEN_FILE" >&2; exit 1; }
+else
+    token=$(az account get-access-token --resource https://codesigning.azure.net --query accessToken -o tsv) || {
+        echo "no access token: run 'az login' first" >&2; exit 1; }
+fi
 # one call for all files: Jsign fetches the certificate once per call, and every call counts against the quota
 jsign --storetype TRUSTEDSIGNING --keystore "$TS_ENDPOINT" --storepass "$token" \
     --alias "$TS_ACCOUNT/$TS_PROFILE" "$@"
