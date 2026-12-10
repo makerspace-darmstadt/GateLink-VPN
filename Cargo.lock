@@ -1507,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "gatelinkvpn"
-version = "0.4.0"
+version = "0.1.0"
 dependencies = [
  "eframe",
  "gatelinkvpn-core",
@@ -1526,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "gatelinkvpn-core"
-version = "0.4.0"
+version = "0.1.0"
 dependencies = [
  "data-encoding",
  "getrandom 0.4.3",
@@ -1550,7 +1550,7 @@ dependencies = [
 
 [[package]]
 name = "gatelinkvpn-helper"
-version = "0.4.0"
+version = "0.1.0"
 dependencies = [
  "gatelinkvpn-core",
  "gatelinkvpn-platform-linux",
@@ -1565,7 +1565,7 @@ dependencies = [
 
 [[package]]
 name = "gatelinkvpn-platform-linux"
-version = "0.4.0"
+version = "0.1.0"
 dependencies = [
  "async-io",
  "futures-util",
@@ -1581,7 +1581,7 @@ dependencies = [
 
 [[package]]
 name = "gatelinkvpn-platform-macos"
-version = "0.4.0"
+version = "0.1.0"
 dependencies = [
  "core-foundation 0.10.1",
  "gatelinkvpn-core",
@@ -1595,7 +1595,7 @@ dependencies = [
 
 [[package]]
 name = "gatelinkvpn-platform-windows"
-version = "0.4.0"
+version = "0.1.0"
 dependencies = [
  "gatelinkvpn-core",
  "gatelinkvpn-strongswan",
@@ -1605,7 +1605,7 @@ dependencies = [
 
 [[package]]
 name = "gatelinkvpn-strongswan"
-version = "0.4.0"
+version = "0.1.0"
 dependencies = [
  "gatelinkvpn-core",
  "libc",
