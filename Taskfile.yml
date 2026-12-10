@@ -63,12 +63,13 @@ tasks:
           command -v "$tool" >/dev/null || fail "$tool is not installed"
         done
         docker info >/dev/null 2>&1 || fail "Docker isn't running"
-        for name in IDENTITY NOTARY_PROFILE MANUFACTURER TS_ENDPOINT TS_ACCOUNT TS_PROFILE; do
+        for name in IDENTITY NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER_ID MANUFACTURER TS_ENDPOINT TS_ACCOUNT TS_PROFILE; do
           eval "[ -n \"\${$name:-}\" ]" || fail "$name is not set: see packaging/release.env.example"
         done
         security find-identity -v -p codesigning | grep -Fq "$IDENTITY" || fail "the certificate '$IDENTITY' isn't in your keychain"
-        xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 \
-          || fail "the notarytool profile '$NOTARY_PROFILE' doesn't work (xcrun notarytool store-credentials)"
+        [ -f "$NOTARY_KEY" ] || fail "NOTARY_KEY: no file $NOTARY_KEY"
+        xcrun notarytool history --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" >/dev/null 2>&1 \
+          || fail "the notary key doesn't work: check NOTARY_KEY, NOTARY_KEY_ID and NOTARY_ISSUER_ID"
         az account get-access-token --resource https://codesigning.azure.net >/dev/null 2>&1 \
           || fail "no Azure sign-in for code signing: az login"
         echo "preflight: ok"
@@ -155,7 +156,7 @@ tasks:
     desc: Build, sign and notarize the macOS app and its disk image
     deps: [macos-engine]
     cmds:
-      - cmd: ': "${IDENTITY:?set it in packaging/release.env}" "${NOTARY_PROFILE:?set it in packaging/release.env}"'
+      - cmd: ': "${IDENTITY:?set it in packaging/release.env}" "${NOTARY_KEY:?set it in packaging/release.env}"'
         silent: true
       - sh packaging/macos/bundle.sh
       # what Gatekeeper says about the result

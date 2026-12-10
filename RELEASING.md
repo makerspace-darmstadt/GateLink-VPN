@@ -38,7 +38,7 @@ Settings → Environments → New environment, name `release`.
 - **Required reviewers:** yourself, and whoever else may release. No run gets the keys without an approval.
 - **Deployment branches and tags:** "Selected branches and tags", add the tag pattern `v*`.
 
-All secrets and variables below go into this environment, not into the repository's general secrets, so that
+All settings below go into this environment as secrets, not into the repository's general secrets, so that
 no other workflow and no pull request can read them.
 
 Also under Settings → Rules → Rulesets: a tag ruleset for `v*` that restricts who may create, change and delete
@@ -54,7 +54,7 @@ The certificate "Developer ID Application" with its private key, as on the Mac t
 3. Environment secrets:
    - `MACOS_CERTIFICATE_P12`: the encoded text
    - `MACOS_CERTIFICATE_PASSWORD`: the passphrase
-4. Environment variable `MACOS_IDENTITY`: the certificate's full name, ending in the team id in parentheses, as
+4. Environment secret `MACOS_IDENTITY`: the certificate's full name, ending in the team id in parentheses, as
    `security find-identity -v -p codesigning` prints it.
 5. Delete the exported file.
 
@@ -70,6 +70,9 @@ An App Store Connect API key, so that no Apple ID password is stored.
    - `MACOS_NOTARY_KEY_ID`: the Key ID
    - `MACOS_NOTARY_ISSUER_ID`: the Issuer ID
 
+A signed build on your own Mac (`task release`) uses the same key: keep the `.p8` file outside the repository,
+readable by you only, and name it with the two IDs in `packaging/release.env`.
+
 ### 4. Windows: Azure Artifact Signing
 
 GitHub signs in to Azure with OpenID Connect: Azure trusts a run of this repository in the `release`
@@ -78,12 +81,15 @@ environment, and nothing secret is stored at GitHub.
 1. Azure portal → Microsoft Entra ID → App registrations → New registration (a name such as
    `gatelinkvpn-release`). Note its **Application (client) ID** and the **Directory (tenant) ID**.
 2. In that registration: Certificates & secrets → Federated credentials → Add credential → "GitHub Actions
-   deploying Azure resources". Organization and repository as on GitHub, entity type **Environment**, name
-   `release`. The subject then reads `repo:makerspace-darmstadt/GateLink-VPN:environment:release`.
+   deploying Azure resources". Organization and repository as on GitHub with their numeric IDs
+   (`gh api repos/makerspace-darmstadt/GateLink-VPN --jq '.owner.id, .id'`), entity type **Environment**, name
+   `release`. The subject then reads
+   `repo:makerspace-darmstadt@<organization id>/GateLink-VPN@<repository id>:environment:release`; the prefix
+   must equal what `gh api repos/makerspace-darmstadt/GateLink-VPN/actions/oidc/customization/sub` prints.
 3. On the certificate profile of the signing account: Access control (IAM) → Add role assignment →
    **Artifact Signing Certificate Profile Signer** (older name: Trusted Signing Certificate Profile Signer) →
    assign it to the app registration.
-4. Environment variables:
+4. Environment secrets (none of them is confidential, but the workflow reads them all in one way):
    - `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`: from step 1
    - `TS_ENDPOINT`, `TS_ACCOUNT`, `TS_PROFILE`: as in your `packaging/release.env`
    - `WINDOWS_MANUFACTURER`: the name on the certificate, as `MANUFACTURER` in `packaging/release.env`

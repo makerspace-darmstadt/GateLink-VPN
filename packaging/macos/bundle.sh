@@ -11,11 +11,8 @@
 #     IDENTITY="Developer ID Application: Name (TEAMID)"   sign with this certificate (hardened runtime,
 #                                                          timestamp); the team id is compiled into the helper,
 #                                                          which then serves only the app signed by that team
-#     NOTARY_PROFILE=<name>                                notarize with this notarytool keychain profile
-#                                                          (xcrun notarytool store-credentials <name>), staple,
-#                                                          and make dist/GateLink-VPN-<version>.dmg
-#     NOTARY_KEYCHAIN=<path>                               the keychain that holds the profile, when it is not
-#                                                          the login keychain (the release workflow)
+#     NOTARY_KEY=<path to AuthKey_….p8>                    notarize with this App Store Connect API key,
+#     NOTARY_KEY_ID=<Key ID>  NOTARY_ISSUER_ID=<Issuer ID> staple, and make dist/GateLink-VPN-<version>.dmg
 #
 #     ARCHS="arm64 x86_64"                                 the processors the app runs on (this is the default:
 #                                                          a universal app for Apple silicon and Intel)
@@ -166,12 +163,14 @@ sign --identifier "$APP_ID" "$APP"
 codesign --verify --strict --deep "$APP"
 codesign -dv "$APP" 2>&1 | grep -E "Identifier|TeamIdentifier|flags"
 
-if [ -n "${NOTARY_PROFILE:-}" ]; then
+if [ -n "${NOTARY_KEY:-}" ]; then
     [ -n "$IDENTITY" ] || { echo "notarization needs IDENTITY" >&2; exit 1; }
+    [ -f "$NOTARY_KEY" ] || { echo "NOTARY_KEY: no file $NOTARY_KEY" >&2; exit 1; }
+    : "${NOTARY_KEY_ID:?set it with NOTARY_KEY}" "${NOTARY_ISSUER_ID:?set it with NOTARY_KEY}"
     echo "== notarization"
     ZIP="$ROOT/dist/notarize.zip"
     ditto -c -k --keepParent "$APP" "$ZIP"
-    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" ${NOTARY_KEYCHAIN:+--keychain "$NOTARY_KEYCHAIN"} --wait
+    xcrun notarytool submit "$ZIP" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait
     rm -f "$ZIP"
     xcrun stapler staple "$APP"
     spctl --assess --type execute -v "$APP"
@@ -179,7 +178,7 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
     # the app, a link to Applications and the window's layout
     sh packaging/macos/dmg.sh "$APP" "$DMG"
     sign "$DMG"
-    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" ${NOTARY_KEYCHAIN:+--keychain "$NOTARY_KEYCHAIN"} --wait
+    xcrun notarytool submit "$DMG" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait
     xcrun stapler staple "$DMG"
     echo "built: $DMG"
 fi

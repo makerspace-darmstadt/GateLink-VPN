@@ -108,16 +108,14 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Build OpenSSL and strongSwan
         run: sh packaging/macos/build-engine.sh
-      # A keychain of its own for this run holds the Developer ID certificate and the notary sign-in. It is the
-      # default keychain while the job runs, because codesign and notarytool look there.
+      # A keychain of its own for this run holds the Developer ID certificate. It is the default keychain while
+      # the job runs, because codesign looks there. The notary key is a file for notarytool.
       - name: Signing keys
         if: github.ref_type == 'tag'
         env:
           CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
-          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          NOTARY_KEY_TEXT: ${{ secrets.MACOS_NOTARY_KEY }}
         run: |
           work=$(mktemp -d)
           password=$(openssl rand -hex 24)
@@ -129,19 +127,18 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$KEYCHAIN" >/dev/null
           security list-keychains -d user -s "$KEYCHAIN"
           security default-keychain -d user -s "$KEYCHAIN"
-          printf '%s' "$NOTARY_KEY" > "$work/notary.p8"
-          xcrun notarytool store-credentials release --key "$work/notary.p8" --key-id "$NOTARY_KEY_ID" \
-            --issuer "$NOTARY_ISSUER_ID" --keychain "$KEYCHAIN"
           rm -rf "$work"
+          (umask 077; printf '%s\n' "$NOTARY_KEY_TEXT" > "$RUNNER_TEMP/notary.p8")
       - name: Build, sign and notarize
         if: github.ref_type == 'tag'
         env:
-          IDENTITY: ${{ vars.MACOS_IDENTITY }}
-          NOTARY_PROFILE: release
-          NOTARY_KEYCHAIN: ${{ env.KEYCHAIN }}
+          IDENTITY: ${{ secrets.MACOS_IDENTITY }}
+          NOTARY_KEY: ${{ runner.temp }}/notary.p8
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          : "${IDENTITY:?set the repository variable MACOS_IDENTITY}"
+          : "${IDENTITY:?set the secret MACOS_IDENTITY in the environment "release"}"
           sh packaging/macos/bundle.sh
           # what Gatekeeper says about the result
           spctl --assess --type open --context context:primary-signature -v "dist/GateLink-VPN-$VERSION.dmg"
@@ -154,7 +151,9 @@ jobs:
           tar -C dist -czf "dist/GateLink-VPN-$VERSION-unsigned.app.tar.gz" "GateLink VPN.app"
       - name: Remove the signing keys
         if: always() && github.ref_type == 'tag'
-        run: security delete-keychain "$KEYCHAIN" || true
+        run: |
+          security delete-keychain "$KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/notary.p8"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos
@@ -198,19 +197,19 @@ jobs:
         if: github.ref_type == 'tag'
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
       - name: Build and sign the installer
         if: github.ref_type == 'tag'
         env:
           SIGN: sh packaging/windows/sign.sh
-          MANUFACTURER: ${{ vars.WINDOWS_MANUFACTURER }}
-          TS_ENDPOINT: ${{ vars.TS_ENDPOINT }}
-          TS_ACCOUNT: ${{ vars.TS_ACCOUNT }}
-          TS_PROFILE: ${{ vars.TS_PROFILE }}
+          MANUFACTURER: ${{ secrets.WINDOWS_MANUFACTURER }}
+          TS_ENDPOINT: ${{ secrets.TS_ENDPOINT }}
+          TS_ACCOUNT: ${{ secrets.TS_ACCOUNT }}
+          TS_PROFILE: ${{ secrets.TS_PROFILE }}
         run: |
-          : "${MANUFACTURER:?set the repository variable WINDOWS_MANUFACTURER}"
+          : "${MANUFACTURER:?set the secret WINDOWS_MANUFACTURER in the environment "release"}"
           sh packaging/windows/build.sh
       - name: Build without signing (rehearsal)
         if: github.ref_type != 'tag'
