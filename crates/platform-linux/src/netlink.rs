@@ -427,7 +427,7 @@ mod tests {
     use super::*;
 
     fn ifn() -> IfName {
-        "gatelinkvpntest0".parse().unwrap()
+        "gatelinktest0".parse().unwrap()
     }
 
     #[test]

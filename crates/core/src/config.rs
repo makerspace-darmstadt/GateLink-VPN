@@ -1803,10 +1803,13 @@ mod tests {
     fn xdg_dir_ignores_empty_and_relative_values() {
         let home = Some(std::ffi::OsString::from("/home/u"));
         let dir = |v: Option<&str>| xdg_dir(v.map(Into::into), home.clone(), ".config");
-        assert_eq!(dir(Some("/x")), PathBuf::from("/x"));
-        assert_eq!(dir(None), PathBuf::from("/home/u/.config"));
-        assert_eq!(dir(Some("")), PathBuf::from("/home/u/.config"));
-        assert_eq!(dir(Some("rel")), PathBuf::from("/home/u/.config"));
+        // what is absolute and how the parts are joined differs on Windows
+        let abs = if cfg!(windows) { r"C:\x" } else { "/x" };
+        let fallback = PathBuf::from("/home/u").join(".config");
+        assert_eq!(dir(Some(abs)), PathBuf::from(abs));
+        assert_eq!(dir(None), fallback);
+        assert_eq!(dir(Some("")), fallback);
+        assert_eq!(dir(Some("rel")), fallback);
     }
 
     #[test]
@@ -2087,7 +2090,9 @@ mod tests {
         );
         let e = parse_profile("type = \"wireguard\"\n").unwrap_err();
         assert!(
-            e.contains("Unknown connection type \"wireguard\". GateLink VPN knows fortigate-ikev2."),
+            e.contains(
+                "Unknown connection type \"wireguard\". GateLink VPN knows fortigate-ikev2."
+            ),
             "{e}"
         );
         assert!(parse_profile("type = 1\n").unwrap_err().contains("type"));

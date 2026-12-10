@@ -7,7 +7,7 @@
      UpgradeCode never changes: by it a newer version finds and replaces the installed one. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="GateLink VPN" Language="1033" Version="$(var.Version)"
-           Manufacturer="$(var.Manufacturer)" UpgradeCode="49D1E002-9086-4C77-9FD3-8FC813AE2A61">
+           Manufacturer="$(var.Manufacturer)" UpgradeCode="8134803E-E158-42B2-9BE8-FACF17BC6FFD">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description="FortiGate IPsec VPN client"/>
     <MajorUpgrade DowngradeErrorMessage="A newer version of GateLink VPN is installed already."/>
@@ -19,7 +19,7 @@
       <Directory Id="ProgramMenuFolder"/>
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLDIR" Name="GateLink VPN">
-          <Component Id="App" Guid="832A2DE4-9614-4B49-AD56-57DB9EB2D60D" Win64="yes">
+          <Component Id="App" Guid="1327D8D3-6417-44EC-9A0C-9FA39E4798BB" Win64="yes">
             <File Id="gatelinkvpn.exe" Source="stage/gatelinkvpn.exe" KeyPath="yes">
               <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="GateLink VPN"
                         WorkingDirectory="INSTALLDIR" Icon="gatelinkvpn.ico" Advertise="yes"/>
@@ -34,7 +34,7 @@
                             Remove="uninstall" Wait="yes"/>
           </Component>
           <Directory Id="StrongswanDir" Name="strongswan">
-            <Component Id="Strongswan" Guid="0DB56256-DFEF-4E2C-87A6-435FEF0D9DAF" Win64="yes">
+            <Component Id="Strongswan" Guid="F26FA92D-9072-4731-A569-81B4E8B4A3A0" Win64="yes">
               <File Id="charon_svc.exe" Source="stage/strongswan/charon-svc.exe" KeyPath="yes"/>
               <File Id="libcharon.dll" Source="stage/strongswan/libcharon-0.dll"/>
               <File Id="libstrongswan.dll" Source="stage/strongswan/libstrongswan-0.dll"/>
@@ -42,12 +42,12 @@
               <File Id="libvici.dll" Source="stage/strongswan/libvici-0.dll"/>
               <File Id="libcrypto.dll" Source="stage/strongswan/libcrypto-3-x64.dll"/>
             </Component>
-            <Component Id="Wintun" Guid="954B2997-F396-4419-AB41-EF03AD27E160" Win64="yes">
+            <Component Id="Wintun" Guid="68B9E9A0-F1E0-48B4-91A2-BEDDA887302A" Win64="yes">
               <File Id="wintun.dll" Source="stage/strongswan/wintun.dll" KeyPath="yes"/>
             </Component>
           </Directory>
           <Directory Id="LicensesDir" Name="licenses">
-            <Component Id="Licenses" Guid="4B74CE2C-6CEA-4D82-8CCB-F2ECDA104EA1" Win64="yes">
+            <Component Id="Licenses" Guid="3210875A-FDDF-479A-B780-D40235EA0D7E" Win64="yes">
               <File Id="LICENSE" Source="stage/licenses/LICENSE.txt" KeyPath="yes"/>
               <File Id="NOTICE" Source="stage/licenses/NOTICE.md"/>
               <File Id="THIRD_PARTY_NOTICES" Source="stage/licenses/THIRD-PARTY-NOTICES.txt"/>

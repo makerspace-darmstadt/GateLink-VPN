@@ -49,9 +49,6 @@ on a private strongSwan that comes with this package; root is asked for \
 through pkexec only while the tunnel is being set up."""
 section = "net"
 priority = "optional"
-# the package was called fgipsec up to 0.4.0: installing this one removes it
-conflicts = "fgipsec"
-replaces = "fgipsec"
 depends = [
     # dlopen()ed by winit/glutin/zbus
     "libegl1",
@@ -128,10 +125,6 @@ assets = [
     { source = "crates/gui/assets/fonts/Lucide-LICENSE.txt", dest = "/usr/share/licenses/gatelinkvpn/Lucide-LICENSE.txt", mode = "644", doc = true },
     { source = "crates/gui/assets/fonts/NotoEmoji-OFL.txt", dest = "/usr/share/licenses/gatelinkvpn/NotoEmoji-OFL.txt", mode = "644", doc = true },
 ]
-
-# the package was called fgipsec up to 0.4.0: installing this one removes it
-[package.metadata.generate-rpm.obsoletes]
-fgipsec = "*"
 
 [package.metadata.generate-rpm.requires]
 # dlopen()ed by winit/glutin/zbus

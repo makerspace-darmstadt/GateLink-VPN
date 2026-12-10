@@ -1807,7 +1807,12 @@ mod tests {
     #[test]
     #[cfg(target_os = "linux")]
     fn config_hands_dns_to_resolvconf_for_our_interface() {
-        let c = config("/usr/bin/charon-systemd", 20, false, Some("lo.gatelinkvpn0"));
+        let c = config(
+            "/usr/bin/charon-systemd",
+            20,
+            false,
+            Some("lo.gatelinkvpn0"),
+        );
         // iface for strongSwan >= 5.9.9, iface_prefix (prefix + server address) for older versions
         assert!(
             c.contains(" resolve ")

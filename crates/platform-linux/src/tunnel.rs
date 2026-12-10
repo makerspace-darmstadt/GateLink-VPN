@@ -260,7 +260,7 @@ mod tests {
 
     fn opts(routes: Option<Vec<Ipv4Net>>) -> TunnelOpts {
         TunnelOpts {
-            ifname: "gatelinkvpntest0".parse().unwrap(),
+            ifname: "gatelinktest0".parse().unwrap(),
             mtu: Mtu::try_from(1400).unwrap(),
             // as the profile's choices: the gateway's, all traffic, or a list without IPv6 networks
             routes6: routes.as_ref().map(|r| {
@@ -290,13 +290,13 @@ mod tests {
         assert!(!t.full);
         assert_eq!(t.routes.len(), 2);
         assert!(
-            netlink::link_index(&"gatelinkvpntest0".parse().unwrap())
+            netlink::link_index(&"gatelinktest0".parse().unwrap())
                 .unwrap()
                 .is_some()
         );
         t.down(&quiet);
         assert!(
-            netlink::link_index(&"gatelinkvpntest0".parse().unwrap())
+            netlink::link_index(&"gatelinktest0".parse().unwrap())
                 .unwrap()
                 .is_none()
         );
@@ -465,7 +465,7 @@ mod tests {
         );
         t.down(&quiet);
         assert!(
-            netlink::link_index(&"gatelinkvpntest0".parse().unwrap())
+            netlink::link_index(&"gatelinktest0".parse().unwrap())
                 .unwrap()
                 .is_none(),
             "interface removed again"

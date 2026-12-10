@@ -97,7 +97,8 @@ jobs:
           rustup target add x86_64-pc-windows-gnullvm
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: cargo test
-        run: cargo test --locked --workspace --target x86_64-pc-windows-gnullvm
+        # every failure in one run, not only the first crate's
+        run: cargo test --locked --workspace --no-fail-fast --target x86_64-pc-windows-gnullvm
 
   typos:
     runs-on: ubuntu-24.04

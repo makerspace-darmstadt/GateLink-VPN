@@ -11,7 +11,10 @@ fn main() {
         return;
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/windows");
-    let (icon, manifest) = (dir.join("gatelinkvpn.ico"), dir.join("gatelinkvpn.manifest"));
+    let (icon, manifest) = (
+        dir.join("gatelinkvpn.ico"),
+        dir.join("gatelinkvpn.manifest"),
+    );
     println!("cargo:rerun-if-changed={}", icon.display());
     println!("cargo:rerun-if-changed={}", manifest.display());
     println!("cargo:rerun-if-env-changed=WINDRES");
