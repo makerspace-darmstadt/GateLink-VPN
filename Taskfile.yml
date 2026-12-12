@@ -117,18 +117,33 @@ tasks:
     cmds:
       - |
         mkdir -p dist/previous
-        for f in dist/*.deb dist/*.rpm dist/*.dmg dist/*.msi dist/gatelinkvpn-*-source.tar.gz; do
+        for f in dist/*.deb dist/*.rpm dist/*.pkg.tar.zst dist/*.dmg dist/*.msi dist/gatelinkvpn-*-source.tar.gz; do
           [ -e "$f" ] || continue
           case "$f" in *"{{.VERSION}}"*) ;; *) mv "$f" dist/previous/ ;; esac
         done
         rmdir dist/previous 2>/dev/null || true
 
   linux:
-    desc: Build the deb and rpm packages for arm64 and amd64 and try installing them
+    desc: Build the deb and rpm packages for arm64 and amd64 and the Arch package, and try installing them
     cmds:
+      # amd64 last: the Arch package is made from what that build leaves in target/strongswan
       - for: [arm64, amd64]
         task: linux-arch
         vars: { ARCH: "{{.ITEM}}" }
+      - task: linux-pacman
+
+  linux-pacman:
+    internal: true
+    # The Arch package (Arch, Manjaro), amd64 only: Arch itself has no ARM64. pacman's download sandbox does not
+    # start where Docker emulates the processor, as on an ARM Mac.
+    cmds:
+      - >-
+        docker run --rm --platform linux/amd64 -e PACMAN_DISABLE_SANDBOX=1 -e CARGO_TARGET_DIR=/target
+        -v gatelinkvpn-pkg-target-amd64:/target -v "$PWD:/src" -w /src archlinux:latest
+        sh packaging/linux/build-arch.sh
+      - >-
+        docker run --rm --platform linux/amd64 -e PACMAN_DISABLE_SANDBOX=1 --cap-add NET_ADMIN --device /dev/net/tun
+        -v "$PWD:/src:ro" -w /src archlinux:latest sh packaging/linux/install-test.sh
 
   linux-arch:
     internal: true
@@ -192,11 +207,13 @@ tasks:
         cd dist
         for f in gatelinkvpn_{{.VERSION}}-1_arm64.deb gatelinkvpn_{{.VERSION}}-1_amd64.deb \
                  gatelinkvpn-{{.VERSION}}-1.aarch64.rpm gatelinkvpn-{{.VERSION}}-1.x86_64.rpm \
+                 gatelinkvpn-{{.VERSION}}-1-x86_64.pkg.tar.zst \
                  GateLink-VPN-{{.VERSION}}.dmg gatelinkvpn-{{.VERSION}}-x64.msi \
                  gatelinkvpn-{{.VERSION}}-source.tar.gz; do
           [ -f "$f" ] || { echo "missing: dist/$f" >&2; exit 1; }
         done
         shasum -a 256 gatelinkvpn_{{.VERSION}}-1_*.deb gatelinkvpn-{{.VERSION}}-1.*.rpm \
+          gatelinkvpn-{{.VERSION}}-1-x86_64.pkg.tar.zst \
           GateLink-VPN-{{.VERSION}}.dmg gatelinkvpn-{{.VERSION}}-x64.msi \
           gatelinkvpn-{{.VERSION}}-source.tar.gz strongswan-*.tar.bz2 openssl-*.tar.gz > SHA256SUMS
         cat SHA256SUMS

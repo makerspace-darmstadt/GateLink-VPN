@@ -15,6 +15,14 @@ if command -v apt-get >/dev/null; then
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends ./dist/gatelinkvpn_*_"$(dpkg --print-architecture)".deb >/dev/null
     dpkg -s gatelinkvpn | grep -E '^(Package|Version|Status):'
+elif command -v pacman >/dev/null; then
+    # where the container emulates the processor pacman's download sandbox does not start
+    sandbox=${PACMAN_DISABLE_SANDBOX:+--disable-sandbox}
+    # shellcheck disable=SC2086
+    pacman $sandbox -Syu --noconfirm >/dev/null
+    # shellcheck disable=SC2086
+    pacman $sandbox -U --noconfirm ./dist/gatelinkvpn-*-"$(uname -m)".pkg.tar.zst >/dev/null
+    pacman -Q gatelinkvpn
 else
     dnf install -y -q --setopt=install_weak_deps=False ./dist/gatelinkvpn-*."$(uname -m)".rpm >/dev/null
     rpm -q gatelinkvpn

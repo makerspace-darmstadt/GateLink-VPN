@@ -88,6 +88,47 @@ jobs:
             dist/*.deb
             dist/*.rpm
           if-no-files-found: error
+      # what the Arch package is made of (job arch); a tar file, because an artifact forgets which files can be run
+      - name: Pack the build for the Arch package
+        if: matrix.arch == 'amd64'
+        run: tar -cf arch-input.tar target/release/gatelinkvpn target/strongswan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch == 'amd64'
+        with:
+          name: arch-input
+          path: arch-input.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # The Arch package (Arch, Manjaro): the amd64 build's files, packed by makepkg. Arch itself has no ARM64.
+  arch:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # No digest here: Arch is a rolling release, and an image of some months ago no longer updates (its keyring is
+    # too old). The package holds nothing from the image; the test wants today's Arch anyway.
+    container:
+      image: docker.io/library/archlinux:latest
+      # for the install test: charon's userspace ESP plugin opens a TUN device when it loads
+      options: --cap-add NET_ADMIN --device /dev/net/tun
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arch-input
+      - name: Build the package
+        run: |
+          tar -xf arch-input.tar && rm arch-input.tar
+          sh packaging/linux/build-arch.sh
+      - name: Install the package and check it
+        run: sh packaging/linux/install-test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
 
   macos:
     needs: version
@@ -250,7 +291,7 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [version, linux, macos, windows, sources]
+    needs: [version, linux, arch, macos, windows, sources]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -263,15 +304,20 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: dist
-          merge-multiple: true
+          path: artifacts
       - name: Checksums
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          # the packages and the sources; arch-input is not for the release
+          mkdir dist
+          for a in linux-arm64 linux-amd64 arch macos windows sources; do
+            mv artifacts/"$a"/* dist/
+          done
           cd dist
           for f in "gatelinkvpn_$VERSION-1_arm64.deb" "gatelinkvpn_$VERSION-1_amd64.deb" \
                    "gatelinkvpn-$VERSION-1.aarch64.rpm" "gatelinkvpn-$VERSION-1.x86_64.rpm" \
+                   "gatelinkvpn-$VERSION-1-x86_64.pkg.tar.zst" \
                    "GateLink-VPN-$VERSION.dmg" "gatelinkvpn-$VERSION-x64.msi" \
                    "gatelinkvpn-$VERSION-source.tar.gz"; do
             [ -f "$f" ] || { echo "missing: $f" >&2; exit 1; }
@@ -287,6 +333,7 @@ jobs:
           subject-path: |
             dist/*.deb
             dist/*.rpm
+            dist/*.pkg.tar.zst
             dist/*.dmg
             dist/*.msi
       - name: Draft release

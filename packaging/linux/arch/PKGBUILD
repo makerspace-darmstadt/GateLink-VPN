@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Maintainer: GateLink VPN maintainers
+#
+# The Arch package (Arch, Manjaro, EndeavourOS): the same files as the deb and the rpm, from the same build. It
+# compiles nothing: packaging/linux/build.sh has built the app and strongSwan before, and build-arch.sh runs makepkg
+# on this file with where they are:
+#
+#     GATELINKVPN_VERSION  the version in Cargo.toml
+#     GATELINKVPN_ROOT     the repository
+#     GATELINKVPN_TARGET   cargo's target directory (the app is in release/ there)
+#
+# Not for the AUR as it is: a PKGBUILD there fetches its sources itself.
+pkgname=gatelinkvpn
+pkgver=${GATELINKVPN_VERSION:?set by packaging/linux/build-arch.sh}
+pkgrel=1
+pkgdesc="FortiGate IPsec (IKEv2) VPN client with SAML single sign-on and post-quantum key exchange"
+arch=('x86_64' 'aarch64')
+url="https://github.com/makerspace-darmstadt/GateLink-VPN"
+# the app, and the strongSwan it ships
+license=('GPL-3.0-or-later' 'GPL-2.0-or-later')
+depends=(
+    'glibc>=2.36'
+    'libgcc'
+    # dlopen()ed by winit/glutin/zbus
+    'libglvnd'
+    'wayland'
+    'libxkbcommon'
+    # the eframe "x11" feature: winit dlopen()s these only in an X11 session
+    'libx11'
+    'libxcb'
+    'libxcursor'
+    'libxi'
+    'libxkbcommon-x11'
+    # opens the SSO login page in the browser (opener crate)
+    'xdg-utils'
+    # the bundled strongSwan's openssl plugin links OpenSSL 3. By library, not package: Arch's openssl is OpenSSL 4
+    # and OpenSSL 3 is openssl-3, Manjaro's openssl may still be OpenSSL 3
+    'libcrypto.so=3-64'
+    # pkexec gives the helper root; systemd and ip clean up the routes if the helper dies
+    'polkit'
+    'systemd'
+    'iproute2'
+)
+optdepends=(
+    "systemd-resolvconf: the VPN's DNS servers and domains, with systemd-resolved"
+    "openresolv: the VPN's DNS servers, without systemd-resolved"
+    'org.freedesktop.secrets: keeps passwords in the keyring'
+    'mesa: OpenGL drivers'
+)
+# the build has stripped everything already
+options=('!strip' '!debug')
+
+package() {
+    local root=${GATELINKVPN_ROOT:?} target=${GATELINKVPN_TARGET:?}
+    local engine=$root/target/strongswan/usr/lib/gatelinkvpn
+    local licenses=$pkgdir/usr/share/licenses/$pkgname
+
+    install -Dm755 "$target/release/gatelinkvpn" "$pkgdir/usr/bin/gatelinkvpn"
+    install -Dm755 "$engine/charon" "$pkgdir/usr/lib/gatelinkvpn/charon"
+    install -Dm755 -t "$pkgdir/usr/lib/gatelinkvpn/lib" "$engine"/lib/*
+    install -Dm755 -t "$pkgdir/usr/lib/gatelinkvpn/plugins" "$engine"/plugins/*
+
+    install -Dm644 -t "$pkgdir/usr/share/applications" "$root/crates/gui/assets/gatelinkvpn.desktop"
+    install -Dm644 -t "$pkgdir/usr/share/icons/hicolor/scalable/apps" "$root/crates/gui/assets/gatelinkvpn.svg"
+    install -Dm644 -t "$pkgdir/usr/share/polkit-1/actions" \
+        "$root/packaging/linux/de.makerspace-darmstadt.gatelinkvpn.helper.policy"
+
+    install -Dm644 -t "$licenses" "$root/LICENSE" "$root/NOTICE.md" "$root/THIRD-PARTY-NOTICES.txt" \
+        "$root/LICENSES/Archway-MIT.txt" \
+        "$root/target/strongswan/strongswan-COPYING" "$root/target/strongswan/strongswan-LICENSE" \
+        "$root/crates/gui/assets/fonts/IBM-Plex-OFL.txt" "$root/crates/gui/assets/fonts/Lucide-LICENSE.txt" \
+        "$root/crates/gui/assets/fonts/NotoEmoji-OFL.txt"
+    install -Dm644 "$root/third_party/strongswan/README.md" "$pkgdir/usr/share/doc/$pkgname/strongswan-changes.md"
+}

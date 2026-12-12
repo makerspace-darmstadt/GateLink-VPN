@@ -42,7 +42,7 @@ are trademarks of Fortinet, Inc.
 
 | | |
 |---|---|
-| Linux | Debian 12 or later, Ubuntu 24.04 or later, Fedora, RHEL 10; x86-64 or ARM64; a desktop with polkit |
+| Linux | Debian 12 or later, Ubuntu 24.04 or later, Fedora, RHEL 10, Arch Linux, Manjaro; x86-64 or ARM64 (Arch Linux and Manjaro: x86-64); a desktop with polkit |
 | macOS | macOS 14 or later, Apple silicon or Intel |
 | Windows | Windows 11 64bit |
 | Gateway | FortiGate with FortiOS 8.0 or later, IPsec dial-up with IKEv2 |
@@ -56,7 +56,7 @@ Download the package for your system from the
 
 | System | Package |
 |---|---|
-| Linux | The `.deb` or `.rpm` for your processor, installed with your package manager. |
+| Linux | The `.deb` or `.rpm` for your processor, or the `.pkg.tar.zst` for Arch Linux and Manjaro, installed with your package manager (`sudo pacman -U <file>` there). |
 | macOS | Open the `.dmg` and drag the app to Applications. On first start macOS asks you to allow its background helper. |
 | Windows | Run the `.msi`. |
 
@@ -120,7 +120,7 @@ There are three presets, and every algorithm can also be set by hand.
 
 | Method | What happens |
 |---|---|
-| Single sign-on (SAML) | Your browser opens the login page of your identity provider and the app connects once you are signed in. Tested with Keycloak. A second factor at the identity provider works, because it happens in the browser. |
+| Single sign-on (SAML) | Your browser opens the login page of your identity provider and the app connects once you are signed in. Tested with Keycloak. |
 | Username and password | The classic sign-in over EAP, as FortiClient does it for IKEv2. The password can be kept in the system's keychain or asked for each time. |
 | Certificate | You prove who you are with a certificate and its private key instead of a password. Choose a `.p12`/`.pfx` file, or the certificate's and the key's PEM or DER files. The files stay where they are and are read at every connect; a passphrase is asked for once and kept in the system's keychain. RSA, ECDSA and Ed25519 keys; ML-DSA keys are alpha. The gateway has to show a certificate too. |
 | Pre-shared key only | No user sign-in; the shared key is all the gateway asks for. |
@@ -211,7 +211,7 @@ You need Rust (the version in `rust-toolchain.toml`) and Docker; for the Linux p
 
 ```bash
 cargo test --workspace               # tests on your machine
-task linux                           # .deb and .rpm, built in a container
+task linux                           # .deb, .rpm and the Arch package, built in containers
 sh packaging/macos/build-engine.sh   # macOS: OpenSSL and strongSwan, once
 sh packaging/macos/bundle.sh         # macOS: the app, signed ad hoc
 sh packaging/windows/build.sh        # the Windows installer, unsigned, cross-built in a container

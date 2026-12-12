@@ -96,7 +96,7 @@ environment, and nothing secret is stored at GitHub.
 
 ### 5. Try it
 
-1. Run the rehearsal and see that all five build jobs pass.
+1. Run the rehearsal and see that all build jobs pass.
 2. Release a version. The run's log shows what Gatekeeper says about the disk image; on Windows, check the
    installer's signature under Properties → Digital Signatures.
 
