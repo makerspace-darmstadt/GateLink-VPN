@@ -3,6 +3,32 @@
 <!-- One line per paragraph and per list item in this file: a version's section becomes the text of its GitHub
      release, where a line break inside a paragraph would show. -->
 
+## Unreleased
+
+### Fixed
+
+- A split tunnel whose networks include the gateway's own address no longer cuts the connection off: the gateway keeps its route outside the tunnel, as it already did when everything went through the VPN.
+- Renaming a connection by changing only upper and lower case ("Office" to "office") no longer deletes it on macOS and Windows. Two connections can no longer have names that differ only in case.
+- Certificate and key files in PEM format are accepted when they start with other text, such as the "Bag Attributes" lines OpenSSL writes, or with a byte order mark.
+- A connection name can no longer contain what Windows refuses in a file name (`\ : * ? " < > |`, and names such as `CON` or `NUL`), on any system, so a connection file works everywhere. A connection that has such a name is reported when the app starts; rename its file in the settings folder.
+- Deleting a connection while another one was connecting could crash the app. The window and the tray now always name the connection that is in use.
+- When strongSwan refuses a connection's settings, the message shows its reason. Before, it always said the post-quantum key exchange was missing.
+- Linux: closing the password prompt is reported as a cancelled authorization, not as "Broken pipe", and Cancel works while the prompt is open with a large CA file.
+- A certificate name in a connection file can have a comma inside a value, written `\,` (`O=Acme\, Inc., CN=vpn.example.com`).
+- An answer from strongSwan that arrived in pieces could be misread.
+- Windows: Connect no longer fails with "a VPN session is already running" when another program, such as a virus scanner, has the session's lock file open.
+
+### Changed
+
+- When the certificate on the FortiGate's SSO port isn't trusted, the message says what the administrator has to put right. It no longer suggests turning the check off.
+- New Connection asks for the name and the gateway directly, without a list of connection types.
+- Scrolling with the mouse wheel uses the toolkit's own smoothing: the same distance per notch, a shorter glide.
+
+### Removed
+
+- Backup gateways. A connection has one gateway; `backup_gateways` in a connection file is ignored.
+- Linux: the DNS settings for a system strongSwan older than 5.9.9.
+
 ## 0.1.0 (2026-12-10)
 
 The first release. GateLink VPN connects Linux, macOS and Windows to a FortiGate IPsec dial-up VPN (IKEv2, FortiOS 8). The [README](https://github.com/makerspace-darmstadt/GateLink-VPN#readme) has the details, including what the gateway needs.
