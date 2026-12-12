@@ -420,6 +420,12 @@ mod tests {
         }
     }
 
+    /// A stop flag of the test's own: `STOP` belongs to the whole process, and the test of the signals sets it
+    /// while these run.
+    fn unstopped() -> AtomicBool {
+        AtomicBool::new(false)
+    }
+
     fn session(
         connect: Result<(), String>,
         configure: Result<(), String>,
@@ -438,7 +444,7 @@ mod tests {
             domains: Default::default(),
         };
         let c = calls.clone();
-        let r = run(&mut engine, &mut tun, &opts(), &move || {
+        let r = run_until(&unstopped(), &mut engine, &mut tun, &opts(), &move || {
             c.borrow_mut().push("after_up");
             Ok(())
         });
@@ -465,7 +471,7 @@ mod tests {
             dns_domains: profile.iter().map(|d| d.parse().unwrap()).collect(),
             ..opts()
         };
-        run(&mut engine, &mut tun, &o, &|| Ok(())).unwrap();
+        run_until(&unstopped(), &mut engine, &mut tun, &o, &|| Ok(())).unwrap();
         seen.take()
     }
 
@@ -628,7 +634,7 @@ mod tests {
             pushed_dns_domains: false,
             ..opts()
         };
-        run(&mut engine, &mut tun, &o, &|| Ok(())).unwrap();
+        run_until(&unstopped(), &mut engine, &mut tun, &o, &|| Ok(())).unwrap();
         assert_eq!(seen.take(), ["corp.example.com"]);
     }
 
