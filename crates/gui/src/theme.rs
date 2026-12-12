@@ -12,8 +12,8 @@ use std::sync::LazyLock;
 /// TERMINAL (`square-terminal`) and REFRESH (`refresh-cw`).
 pub mod icon {
     macro_rules! icons {
-        ($($name:ident = $code:literal),* $(,)?) => {
-            $(pub const $name: &str = $code;)*
+        ($($(#[$attr:meta])* $name:ident = $code:literal),* $(,)?) => {
+            $($(#[$attr])* pub const $name: &str = $code;)*
             #[cfg(test)]
             pub const ALL: &[(&str, &str)] = &[$((stringify!($name), $name)),*];
         };
@@ -24,6 +24,8 @@ pub mod icon {
         TERMINAL = "\u{e20a}", SETTINGS = "\u{e154}", GLOBE = "\u{e0e8}", CHEVRON_RIGHT = "\u{e06f}",
         CHEVRON_DOWN = "\u{e06d}", ARROW_LEFT = "\u{e048}", EXTERNAL_LINK = "\u{e0b9}", REFRESH = "\u{e145}",
         CIRCLE_ALERT = "\u{e077}", HOURGLASS = "\u{e296}", LOG_IN = "\u{e10d}", LOCK = "\u{e10b}",
+        // only the macOS notice about the helper shows it
+        #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
         SHIELD = "\u{e158}",
     }
 }
