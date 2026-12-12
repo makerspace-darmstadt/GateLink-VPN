@@ -58,6 +58,38 @@ impl Control {
     }
 }
 
+/// `inner` behind a thread of its own: writing to the result never blocks, the thread passes it on in order, and
+/// dropping it closes `inner` once everything before is through. For a pipe whose other end reads late, such as
+/// a helper behind a password prompt. A write that fails ends the thread; the caller learns of it from the
+/// helper's exit.
+pub fn queued(mut inner: impl Write + Send + 'static) -> impl Write + Send + 'static {
+    struct Queued(std::sync::mpsc::Sender<Vec<u8>>);
+    impl Write for Queued {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .send(buf.to_vec())
+                .map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        for chunk in rx {
+            if inner
+                .write_all(&chunk)
+                .and_then(|()| inner.flush())
+                .is_err()
+            {
+                return;
+            }
+        }
+    });
+    Queued(tx)
+}
+
 pub struct Session {
     control: Arc<Control>,
     cancel: Arc<AtomicBool>,
@@ -531,6 +563,49 @@ pub fn stdout_event(line: String) -> Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_queued_writer_never_blocks_and_closes_after_the_last_write() {
+        use std::sync::mpsc::{Receiver, Sender, channel};
+        /// A pipe nobody reads yet: each write waits for a `go`.
+        struct Slow {
+            go: Receiver<()>,
+            out: Arc<Mutex<Vec<u8>>>,
+            closed: Sender<()>,
+        }
+        impl Write for Slow {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.go.recv().map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+                self.out.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        impl Drop for Slow {
+            fn drop(&mut self) {
+                let _ = self.closed.send(());
+            }
+        }
+        let (go_tx, go) = channel();
+        let (closed, was_closed) = channel();
+        let out = Arc::new(Mutex::new(Vec::new()));
+        let mut w = queued(Slow {
+            go,
+            out: out.clone(),
+            closed,
+        });
+        // both return although nothing is read yet
+        w.write_all(b"request\n").unwrap();
+        w.write_all(b"disconnect\n").unwrap();
+        drop(w);
+        assert!(was_closed.try_recv().is_err(), "open until all is written");
+        go_tx.send(()).unwrap();
+        go_tx.send(()).unwrap();
+        was_closed.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(*out.lock().unwrap(), b"request\ndisconnect\n");
+    }
 
     fn profile() -> (Config, Profile) {
         let cfg = Config::default();

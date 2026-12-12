@@ -102,14 +102,6 @@ fn agent(verify: bool, https_only: bool) -> Result<ureq::Agent, String> {
         .into())
 }
 
-/// `https://host:port/path`, with an IPv6 address in brackets.
-fn url(host: &str, port: u16, path: &str) -> String {
-    match host.contains(':') {
-        true => format!("https://[{host}]:{port}{path}"),
-        false => format!("https://{host}:{port}{path}"),
-    }
-}
-
 /// POST `body` to `url` and give back the head of the answer.
 fn post(
     agent: &ureq::Agent,
@@ -137,7 +129,7 @@ fn post(
     })
 }
 
-/// HTTPS POST of `body` to `path`; returns the head of the answer. Redirects aren't followed: a 3xx is the answer.
+/// HTTPS POST of `body` to `path` on `host`, a name or an IPv4 address; returns the head of the answer. Redirects aren't followed: a 3xx is the answer.
 pub fn https_post(
     host: &str,
     port: u16,
@@ -147,7 +139,12 @@ pub fn https_post(
     verify: bool,
 ) -> Result<Answer, PostError> {
     let agent = agent(verify, true).map_err(PostError::Other)?;
-    post(&agent, &url(host, port, path), headers, body)
+    post(
+        &agent,
+        &format!("https://{host}:{port}{path}"),
+        headers,
+        body,
+    )
 }
 
 /// The system's trusted CA certificates, DER.
@@ -360,17 +357,5 @@ mod tests {
         // and DER, as before
         let der = certs_from_blob(pem.as_bytes()).remove(0);
         assert_eq!(certs_from_blob(&der), std::slice::from_ref(&der));
-    }
-
-    #[test]
-    fn an_ipv6_gateway_gets_brackets() {
-        assert_eq!(
-            url("2001:db8::1", 9443, "/x"),
-            "https://[2001:db8::1]:9443/x"
-        );
-        assert_eq!(
-            url("vpn.example.org", 443, "/"),
-            "https://vpn.example.org:443/"
-        );
     }
 }

@@ -343,13 +343,10 @@ pub fn resolvconf_target() -> Option<PathBuf> {
 /// plugin would write `file` instead, so that points into our run directory, never at /etc/resolv.conf.
 ///
 /// The settings section is named after the daemon: `charon-systemd` reads its own, the plain `charon` reads `charon`.
-pub fn config(binary: &str, keepalive_s: u32, verbose: bool, dns_name: Option<&str>) -> String {
-    config_for(binary, keepalive_s, verbose, dns_name, Transport::Udp)
-}
-
-/// `config` for `transport`. TCP: ESP is done by charon itself on a TUN device (`kernel-libipsec`), because only
-/// then it passes through charon's socket, which is our `socket-tcpencap`. The helper still owns address and
-/// routes: `install_routes = no` for that plugin is our patch.
+///
+/// TCP: ESP is done by charon itself on a TUN device (`kernel-libipsec`), because only then it passes through
+/// charon's socket, which is our `socket-tcpencap`. The helper still owns address and routes:
+/// `install_routes = no` for that plugin is our patch.
 ///
 /// macOS has no `resolve` plugin that fits: with `dns_name` set (any value) our `fgattr` plugin asks for the DNS
 /// servers and the helper sets them up.
@@ -615,11 +612,6 @@ struct Stats {
     plugins: Vec<String>,
 }
 
-/// Check that the plugins we need are loaded (`resolve` too when VPN DNS is wanted).
-pub fn check_plugins(v: &mut Vici, dns: bool) -> Result<(), String> {
-    check_plugins_for(v, dns, Transport::Udp)
-}
-
 fn no_tcp() -> String {
     gatelinkvpn_core::diag(
         "error",
@@ -637,7 +629,8 @@ pub fn tcp_unsupported(binary: &str, transport: Transport) -> Option<String> {
         .then(no_tcp)
 }
 
-/// `check_plugins` for `transport`: TCP needs the two plugins only the strongSwan this app ships has.
+/// Check that the plugins we need are loaded (`resolve` too when VPN DNS is wanted). TCP needs the two plugins only
+/// the strongSwan this app ships has.
 pub fn check_plugins_for(v: &mut Vici, dns: bool, transport: Transport) -> Result<(), String> {
     let s: Stats = v.request(
         Cmd::Stats,
@@ -797,7 +790,7 @@ pub fn conn_message(p: &ConnParams) -> BTreeMap<String, impl Serialize + '_> {
         // chains to a loaded CA certificate and this is its subject
         GatewayAuth::Certificate { name, .. } => AuthSection {
             auth: AuthMethod::Pubkey,
-            id: Some(name.to_string()),
+            id: Some(name.ike_id()),
             eap_id: None,
             certs: vec![],
         },
@@ -980,13 +973,9 @@ struct LogLine {
     msg: String,
 }
 
-/// Turn charon's log of a failed `initiate` into a message the user can act on (see `diag`).
-pub fn explain(log: &[String]) -> String {
-    explain_with(log, false, false)
-}
-
-/// `explain` for a connection that uses a post-quantum pre-shared key when `ppk`: the gateway names no reason when
-/// it refuses a login, so the key is one more thing that may be wrong.
+/// Turn charon's log of a failed `initiate` into a message the user can act on (see `diag`). With `ppk` the
+/// connection uses a post-quantum pre-shared key: the gateway names no reason when it refuses a login, so the key
+/// is one more thing that may be wrong.
 pub fn explain_with(log: &[String], ppk: bool, cert: bool) -> String {
     let has = |s: &str| log.iter().any(|l| l.contains(s));
     let (headline, note, help) = if has("initiate aborted") {
@@ -1136,15 +1125,26 @@ pub fn connect(
         Duration::from_secs(5),
         &mut |_, _| {},
     )?;
-    if !st.success && !p.kems.is_empty() {
+    if !st.success {
+        // charon's own words: what it refuses can't be told from here. ML-KEM is the likely part with a system's
+        // strongSwan, so the help names it when the connection asks for it.
+        let reason = match st.errmsg.as_str() {
+            "" => "charon gave no reason".to_string(),
+            m => format!("charon: {m}"),
+        };
+        let help = if p.kems.is_empty() {
+            "the log has charon's messages"
+        } else {
+            "ML-KEM needs strongSwan 6.0 or newer: if that is what it refuses, install this app's own strongSwan \
+             package, or choose Classical under Advanced → Phase 1"
+        };
         return Err(gatelinkvpn_core::diag(
             "error",
-            "this strongSwan can't do the post-quantum key exchange",
-            "it refused the proposals with ML-KEM, which need strongSwan 6.0 or newer",
-            "install this app's own strongSwan package, or choose Classical under Advanced → Phase 1",
+            "strongSwan refused the connection's settings",
+            &reason,
+            help,
         ));
     }
-    st.check("loading the connection")?;
     let mut shared = Vec::new();
     if let Some(psk) = &p.psk {
         shared.push(Shared {
@@ -1443,6 +1443,16 @@ fn sigterm_and_wait(pid: i32, grace: Duration) -> bool {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// The configuration for UDP.
+    fn config(binary: &str, keepalive_s: u32, verbose: bool, dns_name: Option<&str>) -> String {
+        config_for(binary, keepalive_s, verbose, dns_name, Transport::Udp)
+    }
+
+    /// A failure of a connection without PPK and without a client certificate.
+    fn explain(log: &[String]) -> String {
+        explain_with(log, false, false)
+    }
 
     fn params() -> ConnParams {
         use gatelinkvpn_core::protocol::EapIdentity;
@@ -2052,6 +2062,43 @@ mod tests {
             seen
         });
         (Vici::from_stream(a), h)
+    }
+
+    #[test]
+    fn a_refused_connection_keeps_charons_reason() {
+        use crate::vici::{Packet, encode};
+        let refused = || {
+            encode(&Packet::CmdResponse(
+                serde_vici::to_vec(&BTreeMap::from([
+                    ("success", "no"),
+                    ("errmsg", "invalid value for: proposals, config discarded"),
+                ]))
+                .unwrap(),
+            ))
+        };
+        let run = |p: ConnParams| {
+            let (mut v, h) = fake_charon(vec![("load-conn", vec![refused()])]);
+            let e = connect(&mut v, &p, &AtomicBool::new(false), &|_| {}).unwrap_err();
+            drop(v);
+            assert_eq!(h.join().unwrap(), ["load-conn"], "nothing after it");
+            e
+        };
+        let e = run(params());
+        assert!(
+            e.contains("\n  note: charon: invalid value for: proposals, config discarded\n"),
+            "{e}"
+        );
+        assert!(!e.contains("ML-KEM"), "{e}");
+        // with ML-KEM the help names it; the reason is still charon's
+        let e = run(ConnParams {
+            kems: vec![Kem::MlKem1024],
+            ..params()
+        });
+        assert!(
+            e.contains("\n  note: charon: invalid value for: proposals"),
+            "{e}"
+        );
+        assert!(e.contains("\n  help: ML-KEM needs strongSwan 6.0"), "{e}");
     }
 
     #[test]

@@ -818,7 +818,8 @@ impl FromStr for LocalId {
 
 /// The name the gateway's certificate must carry: its subject as a distinguished name, such as
 /// `CN=vpn.example.com` or `C=DE, O=Example, CN=vpn.example.com`. FortiOS sends its certificate's subject as its IKE
-/// identity, and strongSwan matches that against this name.
+/// identity, and strongSwan matches that against this name. A comma inside a value is written `\,`, as in
+/// RFC 4514: `O=Example\, Inc., CN=vpn.example.com`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct CertName(String);
@@ -828,23 +829,69 @@ impl CertName {
     pub fn for_host(host: &DnsName) -> CertName {
         CertName(format!("CN={host}"))
     }
+
+    /// The name as strongSwan reads identities. Its parser knows no escapes; it takes slashes instead of commas
+    /// between the parts when the name starts with one, and that is the form a value with a comma goes in.
+    pub fn ike_id(&self) -> String {
+        let parts = match dn_parts(&self.0) {
+            Some(parts) if self.0.contains('\\') => parts,
+            _ => return self.0.clone(),
+        };
+        let join = |before: &str, between: &str| {
+            let parts: Vec<String> = parts.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            format!("{before}{}", parts.join(between))
+        };
+        if parts.iter().any(|(_, v)| v.contains(',')) {
+            join("/", "/")
+        } else {
+            join("", ", ")
+        }
+    }
+}
+
+/// The parts of distinguished name `name` as attribute and value, split at the commas. A backslash takes the
+/// character after it as it is (`\,`, `\\`); the hex form (`\2C`) isn't read. None when a part isn't
+/// `attribute=value`.
+fn dn_parts(name: &str) -> Option<Vec<(String, String)>> {
+    let mut parts = vec![String::new()];
+    let mut chars = name.chars();
+    while let Some(c) = chars.next() {
+        let part = parts.last_mut()?;
+        match c {
+            ',' => parts.push(String::new()),
+            '\\' => part.push(chars.next().filter(|c| !c.is_ascii_alphanumeric())?),
+            c => part.push(c),
+        }
+    }
+    parts
+        .iter()
+        .map(|part| {
+            let (k, v) = part.split_once('=')?;
+            let (k, v) = (k.trim(), v.trim());
+            (!k.is_empty() && !v.is_empty()).then(|| (k.to_owned(), v.to_owned()))
+        })
+        .collect()
 }
 
 impl FromStr for CertName {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
         let name = printable_ascii(s, "The certificate name", 255, "")?;
-        let dn = name
-            .split(',')
-            .all(|rdn| matches!(rdn.split_once('='), Some((k, v)) if !k.trim().is_empty() && !v.trim().is_empty()));
-        if dn {
-            Ok(Self(name))
-        } else {
-            Err(format!(
+        let Some(parts) = dn_parts(&name) else {
+            return Err(format!(
                 "Expected the certificate's subject such as \"CN=vpn.example.com\", not {}.",
                 quoted(s)
-            ))
+            ));
+        };
+        // the form with slashes (see `ike_id`) can't carry a slash in a value
+        if parts.iter().any(|(_, v)| v.contains(',')) && parts.iter().any(|(_, v)| v.contains('/'))
+        {
+            return Err(
+                "The certificate name cannot have both a comma and a slash inside its values."
+                    .into(),
+            );
         }
+        Ok(Self(name))
     }
 }
 
@@ -1408,6 +1455,28 @@ mod tests {
                 .is_ok()
         );
         for bad in ["vpn.example.com", "CN=", "=x", "CN=a,", "", "CN=é"] {
+            assert!(bad.parse::<CertName>().is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_comma_inside_a_value_is_escaped_and_reaches_strongswan_in_its_form() {
+        let id = |s: &str| s.parse::<CertName>().unwrap().ike_id();
+        // without escapes: as typed
+        assert_eq!(id("C=DE, O=Example, CN=fw1"), "C=DE, O=Example, CN=fw1");
+        // strongSwan's parser splits at every comma, so a value with one goes in its form with slashes
+        let name: CertName = r"O=Acme\, Inc., CN=vpn.example.com".parse().unwrap();
+        assert_eq!(name.to_string(), r"O=Acme\, Inc., CN=vpn.example.com");
+        assert_eq!(name.ike_id(), "/O=Acme, Inc./CN=vpn.example.com");
+        // other escaped characters are taken as they are
+        assert_eq!(id(r"O=A\+B, CN=x"), "O=A+B, CN=x");
+        assert_eq!(id(r"O=A\\B\, C, CN=x"), r"/O=A\B, C/CN=x");
+        for bad in [
+            r"O=Acme\",         // nothing after the backslash
+            r"O=Acme\2C Inc.",  // the hex form
+            r"O=a\, b, OU=c/d", // no form of strongSwan's carries both
+            r"O=Acme, Inc.",    // the comma unescaped: " Inc." is no part
+        ] {
             assert!(bad.parse::<CertName>().is_err(), "{bad:?}");
         }
     }

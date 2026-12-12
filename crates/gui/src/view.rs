@@ -248,7 +248,7 @@ impl App {
                 egui::StrokeKind::Inside,
             );
         }
-        let ours = busy && i == self.profile_connected;
+        let ours = busy && self.profile_connected.as_ref() == Some(&p.id);
         let (plug, plug_color) = match self.state {
             State::Connected if ours => (icon::PLUG_ZAP, t.success),
             _ if ours => (icon::PLUG, t.warning),
@@ -380,6 +380,11 @@ impl App {
     pub(crate) fn dialogs(&mut self, ctx: &egui::Context) {
         self.new_connection_dialog(ctx);
         self.passphrase_dialog(ctx);
+        // Delete isn't offered while a connection is up. A confirmation left open when one was started from the
+        // tray closes, so the connection in use can't be deleted.
+        if self.busy() {
+            self.confirm_delete = false;
+        }
         if self.confirm_delete {
             let title = format!("Delete “{}”?", self.shown_name(self.cfg.selected));
             let body =
@@ -753,11 +758,7 @@ impl App {
     fn status_card(&mut self, ui: &mut Ui, ctx: &egui::Context, problems: &[Problem]) {
         let t = theme::tokens(ui);
         let busy = self.busy();
-        let p = &self.cfg.profiles[if busy {
-            self.profile_connected
-        } else {
-            self.cfg.selected
-        }];
+        let p = self.current();
         let (name, gateway, description) = (
             p.name.to_string(),
             p.gateway_text(),
@@ -1031,7 +1032,7 @@ impl App {
                 .connect_started
                 .is_some_and(|at| at.elapsed().as_secs() >= 5)
         {
-            let p = &self.cfg.profiles[self.profile_connected];
+            let p = self.current();
             let msg = format!(
                 "No answer from {}:{} yet. The SSO port may be wrong.",
                 p.gateway_text(),
@@ -1097,7 +1098,7 @@ impl App {
                 });
             }
         }
-        let p = &self.cfg.profiles[self.profile_connected];
+        let p = self.current();
         let mut rows = vec![("Remote Gateway", p.gateway_text())];
         if !self.info.username.is_empty() {
             rows.push(("Username", self.info.username.clone()));

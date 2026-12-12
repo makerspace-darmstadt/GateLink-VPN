@@ -236,6 +236,9 @@ type Stream = socket2::Socket;
 
 pub struct Vici {
     stream: Stream,
+    /// what has arrived of the next packet, its length first: a timeout in the middle of it keeps the bytes for
+    /// the next read
+    partial: Vec<u8>,
 }
 
 impl Vici {
@@ -250,14 +253,20 @@ impl Vici {
         });
         let stream =
             stream.map_err(|e| format!("cannot connect to charon at {}: {e}", path.display()))?;
-        Ok(Self { stream })
+        Ok(Self {
+            stream,
+            partial: Vec::new(),
+        })
     }
 
     /// A client on an already connected stream: the tests put a fake charon on the other end.
     #[cfg(test)]
     #[allow(dead_code)] // the app itself only connects to a socket path
     pub fn from_stream(stream: Stream) -> Self {
-        Self { stream }
+        Self {
+            stream,
+            partial: Vec::new(),
+        }
     }
 
     fn send(&mut self, p: &Packet) -> Result<(), String> {
@@ -276,35 +285,51 @@ impl Vici {
         }
     }
 
+    /// Read until `partial` holds `upto` bytes. `Ok(false)` when the read timeout passes first: what came stays
+    /// in `partial`, so the stream never gets out of step.
+    fn fill(&mut self, upto: usize) -> Result<bool, String> {
+        let missing = upto.saturating_sub(self.partial.len()) as u64;
+        // `read_to_end` appends what it read before an error too
+        match (&mut self.stream)
+            .take(missing)
+            .read_to_end(&mut self.partial)
+        {
+            Ok(_) if self.partial.len() >= upto => Ok(true),
+            Ok(_) => Err("charon closed the VICI connection".into()),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(format!("VICI read: {e}")),
+        }
+    }
+
     /// Next packet; `Ok(None)` when `timeout` passes without one. Events we don't know are skipped.
     pub fn recv(&mut self, timeout: Option<Duration>) -> Result<Option<Packet>, String> {
         loop {
             self.read_timeout(timeout)?;
-            let mut len = [0u8; 4];
-            match self.stream.read_exact(&mut len) {
-                Ok(()) => {}
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    return Ok(None);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                    return Err("charon closed the VICI connection".into());
-                }
-                Err(e) => return Err(format!("VICI read: {e}")),
+            if !self.fill(4)? {
+                return Ok(None);
             }
-            let len = u32::from_be_bytes(len) as usize;
+            let len = u32::from_be_bytes([
+                self.partial[0],
+                self.partial[1],
+                self.partial[2],
+                self.partial[3],
+            ]) as usize;
             if len == 0 || len > MAX_PACKET {
                 return Err(format!("bad VICI packet length {len}"));
             }
-            let mut payload = vec![0u8; len];
             self.read_timeout(Some(Duration::from_secs(5)))?;
-            self.stream
-                .read_exact(&mut payload)
-                .map_err(|e| format!("VICI read: {e}"))?;
+            if !self.fill(4 + len)? {
+                return Err("VICI read: charon stopped in the middle of a packet".into());
+            }
+            let payload = self.partial.split_off(4);
+            self.partial.clear();
             if let Some(p) = decode(&payload)? {
                 return Ok(Some(p));
             }
@@ -560,6 +585,30 @@ mod tests {
         assert_eq!(
             v.next_event(Duration::from_millis(50)).unwrap_err(),
             "charon closed the VICI connection"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_timeout_in_the_middle_of_a_packet_loses_nothing() {
+        let (a, mut b) = UnixStream::pair().unwrap();
+        let mut v = Vici::from_stream(a);
+        let packet = encode(&Packet::CmdResponse(vec![1, 2, 3]));
+        // half the length, then nothing for a while
+        b.write_all(&packet[..2]).unwrap();
+        assert_eq!(v.recv(Some(Duration::from_millis(50))).unwrap(), None);
+        // the rest of the length and a part of the body
+        b.write_all(&packet[2..6]).unwrap();
+        b.write_all(&packet[6..]).unwrap();
+        b.write_all(&encode(&Packet::EventConfirm)).unwrap();
+        assert_eq!(
+            v.recv(Some(Duration::from_secs(5))).unwrap(),
+            Some(Packet::CmdResponse(vec![1, 2, 3]))
+        );
+        assert_eq!(
+            v.recv(Some(Duration::from_secs(5))).unwrap(),
+            Some(Packet::EventConfirm),
+            "the next packet starts where it should"
         );
     }
 

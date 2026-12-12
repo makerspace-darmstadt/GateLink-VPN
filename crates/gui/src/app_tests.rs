@@ -1029,7 +1029,7 @@ fn another_sso_account_than_last_time_is_a_warning() {
     );
     // remembered across restarts
     let again = app_with(&MemoryStore::default());
-    let id = &again.cfg.profiles[again.profile_connected].id;
+    let id = &again.cfg.profiles[0].id;
     assert_eq!(SsoUsers::load(&Paths::from_env()).get(id), Some("mallory"));
 }
 
@@ -1553,6 +1553,62 @@ fn sized_frames(
         out.drop_without_applying_deltas();
     }
     last
+}
+
+#[test]
+fn the_connection_in_use_is_known_by_its_id_when_the_list_changes() {
+    let _t = TempConfig::new();
+    let mut app = app_with_connection(&MemoryStore::default());
+    app.add_profile(Profile::default());
+    app.add_profile(Profile::default());
+    let (name, id) = {
+        let p = &app.cfg.profiles[1];
+        (p.name.to_string(), p.id.clone())
+    };
+    // as Connect does, for the one in the middle
+    app.profile_connected = Some(id);
+    app.state = State::Connected;
+    app.since = Some(Instant::now());
+    // the one before it goes: its place in the list moves, the status stays with it
+    app.cfg.profiles.remove(0);
+    app.cfg.selected = 1;
+    assert_eq!(app.tray_status().line, format!("{name}: Connected"));
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    app_frame(&ctx, &mut app, vec![]);
+    let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
+    assert!(label_shown(&nodes, &name), "the status card names it");
+    // it goes itself, the last in the list by now: the selected one stands in, and nothing is out of range
+    app.cfg.profiles.remove(0);
+    app.cfg.selected = 0;
+    let other = app.cfg.profiles[0].name.to_string();
+    assert_eq!(app.tray_status().line, format!("{other}: Connected"));
+    app_frame(&ctx, &mut app, vec![]);
+}
+
+#[test]
+fn a_delete_confirmation_left_open_closes_when_a_connection_starts() {
+    let _t = TempConfig::new();
+    let mut app = app_with_connection(&MemoryStore::default());
+    app.add_profile(Profile::default());
+    app.confirm_delete = true;
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    app_frame(&ctx, &mut app, vec![]);
+    let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
+    assert!(button(&nodes, "Delete Connection").is_some());
+    // Connect from the tray, behind the dialog
+    app.profile_connected = Some(app.cfg.profiles[app.cfg.selected].id.clone());
+    app.state = State::Elevating;
+    app_frame(
+        &ctx,
+        &mut app,
+        vec![click_event(&nodes, "Delete Connection")],
+    );
+    assert!(!app.confirm_delete);
+    assert_eq!(app.cfg.profiles.len(), 2, "the connection in use stays");
+    let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
+    assert!(button(&nodes, "Delete Connection").is_none());
 }
 
 #[test]

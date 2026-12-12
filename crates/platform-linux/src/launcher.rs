@@ -4,7 +4,7 @@
 
 use gatelinkvpn_core::engine::HelperLauncher;
 use gatelinkvpn_core::protocol::BackendRequest;
-use gatelinkvpn_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump};
+use gatelinkvpn_core::session::{Control, Event, Pumped, Sink, abandoned_note, pump, queued};
 use gatelinkvpn_strongswan::charon;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
@@ -38,12 +38,13 @@ impl HelperLauncher for Pkexec {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("cannot start pkexec: {e}"))?;
-        let mut stdin = child.stdin.take().unwrap();
         let line = serde_json::to_string(req).map_err(|e| e.to_string())? + "\n";
-        stdin
-            .write_all(line.as_bytes())
-            .map_err(|e| format!("backend stdin: {e}"))?;
-        stdin.flush().ok();
+        // The helper reads its stdin only after the password prompt, and a pipe holds 64 KiB: a larger request
+        // (a CA file with many certificates) would wait here until then, and Cancel with it. So what goes to the
+        // helper is written by a thread. A prompt that was dismissed closes the pipe; what happened is told by
+        // pkexec's exit status below, not by the write.
+        let mut stdin = queued(child.stdin.take().unwrap());
+        stdin.write_all(line.as_bytes()).ok();
         control.attach(Box::new(stdin));
         if cancel.load(Ordering::SeqCst) {
             control.disconnect();

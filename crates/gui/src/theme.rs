@@ -184,6 +184,9 @@ fn family(ctx: &egui::Context, family: &FontFamily) -> FontFamily {
 /// every frame, and before the first one; it does nothing once both are done. It must not ask egui which fonts are
 /// loaded: before the first frame that panics.
 pub fn install(ctx: &egui::Context) {
+    /// How far a wheel notch scrolls, in points: about three lines, as on KDE and GNOME (egui's own is 40). egui
+    /// eases the distance out over a few frames itself.
+    const WHEEL_NOTCH: f32 = 60.0;
     #[derive(Clone, Copy, Default, PartialEq)]
     enum Step {
         #[default]
@@ -202,6 +205,7 @@ pub fn install(ctx: &egui::Context) {
             for (theme, t) in [(egui::Theme::Dark, DARK), (egui::Theme::Light, LIGHT)] {
                 ctx.style_mut_of(theme, |s| style(s, t, theme));
             }
+            ctx.options_mut(|o| o.input_options.line_scroll_speed = WHEEL_NOTCH);
             ctx.data_mut(|d| d.insert_temp(id, Step::Done));
         }
         Step::Done => {}

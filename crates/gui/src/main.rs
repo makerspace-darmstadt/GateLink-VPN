@@ -7,7 +7,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod form;
-mod glide;
 mod notify;
 mod picker;
 mod stderr_log;
@@ -184,7 +183,9 @@ struct App {
     state: State,
     session: Option<Session>,
     launcher: Arc<dyn HelperLauncher>,
-    profile_connected: usize,
+    /// the id of the connection that is connecting or connected, or was last; None before the first Connect.
+    /// An id, not a place in the list: the list can change while the connection is up
+    profile_connected: Option<String>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
     log: Vec<String>,
@@ -225,7 +226,6 @@ struct App {
     confirm_delete: bool,
     stats: (u64, u64),
     stats_at: Option<Instant>,
-    glide: glide::Glide,
     new_connection: Option<NewConnection>,
     /// the system's file dialog, for the CA file and for importing a connection
     file_dialog: picker::FileDialog,
@@ -312,7 +312,7 @@ impl App {
             state: State::Idle,
             session: None,
             launcher: launcher(),
-            profile_connected: 0,
+            profile_connected: None,
             tx,
             rx,
             log: Vec::new(),
@@ -340,7 +340,6 @@ impl App {
             confirm_delete: false,
             stats: (0, 0),
             stats_at: None,
-            glide: glide::Glide::default(),
             new_connection: None,
             file_dialog: picker::FileDialog::default(),
             tray: None,
@@ -751,14 +750,22 @@ impl App {
         self.state != State::Idle
     }
 
+    /// The connection the status is about: the one connecting or connected while there is one, else the selected
+    /// one (also when the one in use is no longer in the list).
+    fn current(&self) -> &Profile {
+        let id = self.profile_connected.as_ref().filter(|_| self.busy());
+        id.and_then(|id| self.cfg.profiles.iter().find(|p| &p.id == id))
+            .unwrap_or(&self.cfg.profiles[self.cfg.selected])
+    }
+
     fn connect(&mut self, ctx: &egui::Context) {
         self.error = None;
         self.fix_focus = None;
         self.info = TunnelInfo::default();
         self.since = None;
         self.connect_started = Some(Instant::now());
-        self.profile_connected = self.cfg.selected;
         let p = self.cfg.profiles[self.cfg.selected].clone();
+        self.profile_connected = Some(p.id.clone());
         self.push_log(format!(
             "=== connecting \"{}\" ({}) ===",
             p.name,
@@ -791,11 +798,7 @@ impl App {
 
     /// What the tray icon and its menu say now.
     fn tray_status(&self) -> tray::Status {
-        let p = &self.cfg.profiles[if self.busy() {
-            self.profile_connected
-        } else {
-            self.cfg.selected
-        }];
+        let p = self.current();
         tray::Status {
             line: format!("{}: {}", p.name, self.state.label()),
             action: match self.state {
@@ -873,7 +876,7 @@ impl App {
             BackendEvent::SamlUrl { url } => self.info.saml_url = url,
             BackendEvent::SamlOk { username } => {
                 if !username.is_empty() {
-                    let id = self.cfg.profiles[self.profile_connected].id.clone();
+                    let id = self.current().id.clone();
                     self.info.previous_user = self.sso_users.record(&id, &username);
                     if let Some(before) = &self.info.previous_user {
                         self.push_log(format!(
@@ -1034,10 +1037,6 @@ impl eframe::App for App {
         self.main_view(root, &problems);
         self.dialogs(&ctx);
         self.close_guard(&ctx);
-    }
-
-    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        self.glide.hook(ctx, raw_input);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
