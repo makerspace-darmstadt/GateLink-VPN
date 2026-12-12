@@ -3,11 +3,12 @@
 //!
 //! ```text
 //!   POST https://<gw>:<ike_saml_port>/saml_login?   UID=<uid>&REDIRECT_PORT=<p>
-//!   -> 303 with a Location header (FortiOS 8), or a page with window.location="<start URL>" (older)
-//!   -> the browser opens that address, the user logs in at the identity provider
+//!   -> 303 with a Location header: the FortiGate's start page for this login
+//!   -> the browser opens that address, is sent on to the identity provider, and the user logs in there
 //!   -> FortiGate redirects the browser to http://127.0.0.1:<p>/?...tokenid=<T>&...&username=<U>
 //! ```
 
+use crate::tls::Answer;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -24,35 +25,11 @@ pub struct SamlResult {
     pub token: String,
 }
 
-pub fn url_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'+' => out.push(b' '),
-            b'%' if i + 2 < b.len() => {
-                // on bytes: the two after `%` can be part of a multi-byte character, and slicing the &str there panics
-                let hex = |c: u8| (c as char).to_digit(16);
-                if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
-                    out.push((h * 16 + l) as u8);
-                    i += 3;
-                    continue;
-                }
-                out.push(b'%');
-            }
-            c => out.push(c),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into()
-}
-
+/// The value of `key` in the query string `query`, decoded.
 pub fn query_param(query: &str, key: &str) -> Option<String> {
-    query.split('&').find_map(|kv| {
-        let (k, v) = kv.split_once('=')?;
-        (k == key).then(|| url_decode(v))
-    })
+    form_urlencoded::parse(query.as_bytes())
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
 }
 
 /// The query string of the browser's callback request `req` (the raw HTTP request, at least up to the end of its
@@ -61,25 +38,26 @@ pub fn query_param(query: &str, key: &str) -> Option<String> {
 /// redirect. The FortiGate builds its callback URL, so it can't carry a nonce of ours; these checks keep other pages
 /// from slipping in a token of their own.
 pub fn callback_query(req: &[u8]) -> Result<String, &'static str> {
-    let text = String::from_utf8_lossy(req);
-    let mut lines = text.lines();
-    let mut request = lines.next().unwrap_or("").split_whitespace();
-    let (method, target) = (request.next().unwrap_or(""), request.next().unwrap_or(""));
+    // browsers send about twenty headers
+    let mut space = [httparse::EMPTY_HEADER; 100];
+    let mut head = httparse::Request::new(&mut space);
+    if !matches!(head.parse(req), Ok(httparse::Status::Complete(_))) {
+        return Err("not an HTTP request");
+    }
+    let target = head.path.unwrap_or("");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    if method != "GET" || path != "/" {
+    if head.method != Some("GET") || path != "/" {
         return Err("not a GET of /");
     }
-    for line in lines.take_while(|l| !l.is_empty()) {
-        let Some((name, value)) = line.split_once(':') else {
-            continue;
-        };
-        let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
+    for h in head.headers.iter() {
         // browsers send Origin with a script's request and a form post, never with a top-level GET navigation
-        if name == "origin" {
+        if h.name.eq_ignore_ascii_case("origin") {
             return Err("sent by a script on a web page");
         }
         // Sec-Fetch-Dest says what the request is for; the identity provider's redirect is a "document"
-        if name == "sec-fetch-dest" && !value.eq_ignore_ascii_case("document") {
+        if h.name.eq_ignore_ascii_case("sec-fetch-dest")
+            && !h.value.trim_ascii().eq_ignore_ascii_case(b"document")
+        {
             return Err("not a page navigation");
         }
     }
@@ -147,7 +125,9 @@ pub struct SamlParams {
 }
 
 fn port_error(p: &SamlParams, cause: &str) -> String {
-    let help = if cause.contains("invalid peer certificate") {
+    let help = if cause.contains("UnknownIssuer") {
+        "the FortiGate's certificate can't be traced to a trusted CA. Often the FortiGate sends only its own certificate: its administrator has to install the whole chain, with the intermediate CA's certificate. Or turn off \"Verify the server certificate on the SSO port\""
+    } else if cause.contains("invalid peer certificate") {
         "the FortiGate's certificate isn't trusted by this system: ask your IT department for a trusted certificate, or turn off \"Verify the server certificate on the SSO port\""
     } else {
         "check the SSO port (FortiGate `auth-ike-saml-port`)"
@@ -189,94 +169,11 @@ pub fn in_background<T: Send + 'static>(
     }
 }
 
-/// The target of the page's `window.location="…"` script redirect.
-pub fn js_redirect(html: &str) -> Option<String> {
-    html.split_once("window.location=\"")
-        .and_then(|(_, r)| r.split_once('"'))
-        .map(|(u, _)| u.to_string())
-}
-
-/// Where the FortiGate's answer to `/saml_login?` sends the browser: the Location header of a redirect
-/// (FortiOS 8.0 answers 303), or else the page's script redirect.
-pub fn start_from_answer(head: &str, body: &str) -> Option<String> {
-    let mut lines = head.lines();
-    let redirect = lines
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        .is_some_and(|code| code.starts_with('3'));
-    let location = lines
-        .filter_map(|l| l.split_once(':'))
-        .find(|(name, _)| name.trim().eq_ignore_ascii_case("location"))
-        .map(|(_, v)| v.trim().to_string())
-        .filter(|v| !v.is_empty());
-    match (redirect, location) {
-        (true, Some(l)) => Some(l),
-        _ => js_redirect(body),
-    }
-}
-
-/// Given the FortiGate's SSO start page: the identity provider URL it only redirects to by script, when the browser can
-/// go there directly. Not when the page sets a cookie (the FortiGate would need it back when the IdP posts the answer)
-/// or the target isn't https.
-pub fn idp_from_start_page(head: &str, body: &str) -> Option<String> {
-    let ok = head
-        .lines()
-        .next()
-        .is_some_and(|l| l.split_whitespace().nth(1) == Some("200"));
-    let cookie = head
-        .lines()
-        .any(|l| l.to_ascii_lowercase().starts_with("set-cookie:"));
-    js_redirect(body).filter(|u| ok && !cookie && u.starts_with("https://"))
-}
-
-/// The start page only sends the browser on to the identity provider. Fetch it here and open the IdP directly: one
-/// page fewer flashing by in the browser. None: open the start page as before.
-fn skip_start_page(
-    p: &SamlParams,
-    start: &str,
-    cancel: &AtomicBool,
-    log: Arc<dyn Fn(String) + Send + Sync>,
-) -> Result<Option<String>, Waited> {
-    let Some(path) = start
-        .strip_prefix(&format!("https://{}:{}", p.gateway, p.port))
-        .map(str::to_owned)
-    else {
-        return Ok(None);
-    };
-    let (gateway, port, verify, l) = (
-        p.gateway.to_string(),
-        p.port.get(),
-        p.verify_cert,
-        log.clone(),
-    );
-    let page = in_background(cancel, move || {
-        crate::tls::https_get(
-            &gateway,
-            port,
-            &path,
-            &[("User-Agent", "FortiClient Windows")],
-            verify,
-            l,
-        )
-    })?;
-    Ok(match page {
-        Ok((head, body)) => {
-            let idp = idp_from_start_page(&head, &String::from_utf8_lossy(&body));
-            if idp.is_none() {
-                log(
-                    "SAML: opening the FortiGate start page in the browser (it can't be skipped)"
-                        .into(),
-                );
-            }
-            idp
-        }
-        Err(e) => {
-            log(format!(
-                "SAML: start page not fetched ({e}); opening it in the browser"
-            ));
-            None
-        }
-    })
+/// Where the FortiGate's answer to `/saml_login?` sends the browser: the Location header of its redirect
+/// (FortiOS 8.0 answers 303).
+pub fn start_from_answer(a: &Answer) -> Option<&str> {
+    a.header("location")
+        .filter(|v| !v.is_empty() && (300..400).contains(&a.status))
 }
 
 /// `url` if the browser may open it: https only, so an answer like `file:///…` never reaches the system's opener.
@@ -312,12 +209,7 @@ pub fn login(
     let body = format!("UID={}&REDIRECT_PORT={rport}", p.uid);
     // in the background, so Cancel works while the gateway is slow or silent; an abandoned request ends at
     // its own connect/read timeout
-    let (gateway, port, verify, l) = (
-        p.gateway.to_string(),
-        p.port.get(),
-        p.verify_cert,
-        log.clone(),
-    );
+    let (gateway, port, verify) = (p.gateway.to_string(), p.port.get(), p.verify_cert);
     let answer = in_background(cancel, move || {
         let headers = [
             ("Content-Type", "application/x-www-form-urlencoded"),
@@ -330,36 +222,28 @@ pub fn login(
             &headers,
             body.as_bytes(),
             verify,
-            l,
         )
     });
-    let (head, html) = match answer {
+    let answer = match answer {
         Err(Waited::Cancelled) => return Err("cancelled".into()),
         Err(Waited::Gone) => return Err(port_error(p, "the request ended without an answer")),
         Ok(r) => r.map_err(|e| port_error(p, &e))?,
     };
-    let html = String::from_utf8_lossy(&html);
-    let start = start_from_answer(&head, &html).ok_or_else(|| {
+    let start = start_from_answer(&answer).ok_or_else(|| {
         port_error(
             p,
             &format!(
-                "the answer isn't a FortiGate SSO page ({})",
-                head.lines().next().unwrap_or("empty response")
+                "the answer isn't a FortiGate SSO redirect (HTTP status {})",
+                answer.status
             ),
         )
     })?;
-    let start = if start.starts_with('/') {
-        format!("https://{}:{}{start}", p.gateway, p.port)
-    } else {
-        start
-    };
-    let url = match skip_start_page(p, &start, cancel, log.clone()) {
-        Err(Waited::Cancelled) => return Err("cancelled".into()),
-        Ok(Some(idp)) => idp,
-        Ok(None) | Err(Waited::Gone) => start,
+    let url = match start.starts_with('/') {
+        true => format!("https://{}:{}{start}", p.gateway, p.port),
+        false => start.to_owned(),
     };
     let url = browser_url(&url).map_err(|e| port_error(p, &e))?;
-    log(format!("SAML: identity provider login URL: {url}"));
+    log(format!("SAML: login page: {url}"));
     on_url(&url);
     if p.open_browser {
         open_browser(&url, &*log);
@@ -502,6 +386,11 @@ mod tests {
             b"GET /?tokenid=t HTTP/1.1\r\nOrigin: https://evil.example\r\n\r\n",
             b"GET /?tokenid=t HTTP/1.1\r\nsec-fetch-dest: image\r\n\r\n",
             b"GET /?tokenid=t HTTP/1.1\r\nSec-Fetch-Dest: iframe\r\n\r\n",
+            // not a whole request head, and not HTTP at all
+            b"GET /?tokenid=t HTTP/1.1\r\nHost: x\r\n",
+            b"GET /?tokenid=t\r\n\r\n",
+            b"\x16\x03\x01\x02\x00\x01\x00\r\n\r\n",
+            b"",
         ] {
             assert!(
                 callback_query(bad).is_err(),
@@ -531,22 +420,16 @@ mod tests {
     }
 
     #[test]
-    fn percent_before_a_multibyte_character_is_kept() {
-        // found by the saml_callback fuzzer: "%a" followed by "é" used to slice inside the character and panic
-        assert_eq!(url_decode("%a\u{e9}"), "%a\u{e9}");
-        assert_eq!(url_decode("%\u{e9}x"), "%\u{e9}x");
-        assert_eq!(url_decode("a%2Fb%zz"), "a/b%zz");
-    }
-    #[test]
-    fn decode() {
-        assert_eq!(url_decode("user%40example.com"), "user@example.com");
+    fn query_values_are_decoded() {
+        let q = "tokenid=ab%2Fc&realm=&username=a%40b+c";
+        assert_eq!(query_param(q, "username").as_deref(), Some("a@b c"));
+        assert_eq!(query_param(q, "tokenid").as_deref(), Some("ab/c"));
+        assert_eq!(query_param(q, "realm").as_deref(), Some(""));
+        assert_eq!(query_param(q, "other"), None);
+        // a percent sign that starts no escape stays, also before a multi-byte character
         assert_eq!(
-            query_param("tokenid=ab%2Fc&realm=&username=a%40b", "username").unwrap(),
-            "a@b"
-        );
-        assert_eq!(
-            query_param("tokenid=ab%2Fc&realm=", "tokenid").unwrap(),
-            "ab/c"
+            query_param("t=a%2Fb%zz%a\u{e9}", "t").as_deref(),
+            Some("a/b%zz%a\u{e9}")
         );
     }
 
@@ -574,6 +457,21 @@ mod tests {
         );
         assert!(
             e.contains("\n  help: check the SSO port (FortiGate `auth-ike-saml-port`)"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_incomplete_certificate_chain_names_the_administrators_part() {
+        // rustls' text for a certificate whose issuer isn't in the chain the server sent
+        let e = port_error(
+            &params(9443),
+            "TLS: invalid peer certificate: UnknownIssuer",
+        );
+        assert!(e.contains("install the whole chain"), "{e}");
+        let e = port_error(&params(9443), "TLS: invalid peer certificate: Expired");
+        assert!(
+            !e.contains("whole chain") && e.contains("isn't trusted"),
             "{e}"
         );
     }
@@ -627,64 +525,30 @@ mod tests {
         drop(l);
     }
 
+    fn answer(status: u16, headers: &[(&str, &str)]) -> Answer {
+        Answer {
+            status,
+            headers: headers
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        }
+    }
+
     #[test]
     fn a_redirect_answer_gives_its_location() {
         // FortiOS 8.0.3
-        let head =
-            "HTTP/1.1 303 See Other\r\nServer: x\r\nlocation:  /saml?abc123 \r\nContent-Length: 0";
-        assert_eq!(start_from_answer(head, "").as_deref(), Some("/saml?abc123"));
+        let a = answer(303, &[("Server", "x"), ("location", "/saml?abc123")]);
+        assert_eq!(start_from_answer(&a), Some("/saml?abc123"));
         // a redirect without a target is not an answer
+        assert_eq!(start_from_answer(&answer(303, &[("Server", "x")])), None);
+        assert_eq!(start_from_answer(&answer(303, &[("Location", "")])), None);
+        // a Location header on an answer that isn't a redirect is ignored
         assert_eq!(
-            start_from_answer("HTTP/1.1 303 See Other\r\nServer: x", ""),
+            start_from_answer(&answer(200, &[("Location", "/other")])),
             None
         );
-        // a Location header on a page that isn't a redirect is ignored; the script decides
-        let page = "<script>window.location=\"/saml?x=1\";</script>";
-        assert_eq!(
-            start_from_answer("HTTP/1.1 200 OK\r\nLocation: /other", page).as_deref(),
-            Some("/saml?x=1")
-        );
-        assert_eq!(start_from_answer("HTTP/1.1 404 Not Found", "nothing"), None);
-    }
-
-    #[test]
-    fn script_redirects_are_found() {
-        assert_eq!(
-            js_redirect("<script>window.location=\"/saml?x=1\";</script>").as_deref(),
-            Some("/saml?x=1")
-        );
-        assert_eq!(js_redirect("<html>nothing</html>"), None);
-    }
-
-    #[test]
-    fn the_start_page_is_skipped_only_when_it_is_a_plain_redirect_to_https() {
-        let page = "<html><script>window.location=\"https://login.example/saml2?SAMLRequest=abc%3D\";</script></html>";
-        let ok = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-cache";
-        assert_eq!(
-            idp_from_start_page(ok, page).as_deref(),
-            Some("https://login.example/saml2?SAMLRequest=abc%3D")
-        );
-        // a cookie set here would be needed again when the IdP posts back: then the browser must load this page itself
-        assert_eq!(
-            idp_from_start_page("HTTP/1.1 200 OK\r\nSet-Cookie: s=1; Path=/", page),
-            None
-        );
-        assert_eq!(
-            idp_from_start_page("HTTP/1.1 200 OK\r\nset-cookie: s=1", page),
-            None
-        );
-        assert_eq!(
-            idp_from_start_page("HTTP/1.1 302 Found\r\nLocation: /x", page),
-            None
-        );
-        assert_eq!(
-            idp_from_start_page(
-                ok,
-                "<script>window.location=\"file:///etc/passwd\"</script>"
-            ),
-            None
-        );
-        assert_eq!(idp_from_start_page(ok, "<html>no script</html>"), None);
+        assert_eq!(start_from_answer(&answer(404, &[])), None);
     }
 
     #[test]
