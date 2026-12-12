@@ -34,6 +34,46 @@ const NO_KEM: &str =
     "Without one, traffic recorded today can be decrypted once quantum computers exist.";
 const PSK_HELP: &str = "Kept in your desktop keyring, never in the connection file.";
 
+/// While macOS waits for the user to allow the helper: what to do, and a button to the place in System Settings.
+#[cfg(target_os = "macos")]
+fn helper_approval_notice(ui: &mut Ui) {
+    use gatelinkvpn_platform_macos::launcher;
+    if !launcher::awaits_approval() {
+        return;
+    }
+    let t = theme::tokens(ui);
+    theme::banner(ui, BannerKind::Info, icon::SHIELD, |ui| {
+        ui.label(theme::title(
+            ui,
+            "Allow GateLink VPN in System Settings.",
+            16.0,
+        ));
+        ui.add(
+            egui::Label::new(
+                RichText::new(
+                    "macOS asks you once before an app may run a helper with system rights; the helper sets up \
+                     the VPN tunnel. In System Settings → General → Login Items & Extensions, switch on \
+                     GateLink VPN under “Allow in the Background”. This notice goes away when that is done.",
+                )
+                .color(t.secondary),
+            )
+            .wrap(),
+        );
+        ui.add_space(2.0);
+        if theme::solid(
+            ui,
+            true,
+            Tone::Primary,
+            icon::EXTERNAL_LINK,
+            "Open System Settings",
+        )
+        .clicked()
+        {
+            launcher::open_approval_settings();
+        }
+    });
+}
+
 impl App {
     pub(crate) fn top_bar(
         &mut self,
@@ -622,10 +662,14 @@ impl App {
                             return;
                         }
                         if self.first_start() {
+                            #[cfg(target_os = "macos")]
+                            helper_approval_notice(ui);
                             self.error_banners(ui);
                             self.welcome(ui);
                             return;
                         }
+                        #[cfg(target_os = "macos")]
+                        helper_approval_notice(ui);
                         self.status_card(ui, &ctx, problems);
                         self.error_banners(ui);
                         self.sign_in_help(ui);

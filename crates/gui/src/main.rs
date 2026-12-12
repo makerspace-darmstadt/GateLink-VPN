@@ -217,6 +217,9 @@ struct App {
     /// what the uninstall did, shown on the settings page
     #[cfg(target_os = "macos")]
     uninstalled: Option<String>,
+    /// when the helper's approval in System Settings was last looked at
+    #[cfg(target_os = "macos")]
+    helper_checked: Instant,
     share_error: Option<String>,
     /// certificate files that wait for their passphrase
     cert_choice: Option<CertChoice>,
@@ -337,6 +340,8 @@ impl App {
             confirm_uninstall: false,
             #[cfg(target_os = "macos")]
             uninstalled: None,
+            #[cfg(target_os = "macos")]
+            helper_checked: Instant::now(),
             share_error: None,
             cert_choice: None,
             cert_choice_error: None,
@@ -983,6 +988,24 @@ fn connect_error(message: String) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl App {
+    /// While the helper waits to be allowed in System Settings: look every two seconds whether it is, so the
+    /// notice in the window goes away by itself.
+    fn watch_helper_approval(&mut self, ctx: &egui::Context) {
+        use gatelinkvpn_platform_macos::launcher;
+        const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+        if !launcher::awaits_approval() {
+            return;
+        }
+        if self.helper_checked.elapsed() >= EVERY {
+            self.helper_checked = Instant::now();
+            launcher::recheck_approval();
+        }
+        ctx.request_repaint_after(EVERY);
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
@@ -1010,6 +1033,8 @@ impl eframe::App for App {
         if self.busy() {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
+        #[cfg(target_os = "macos")]
+        self.watch_helper_approval(&ctx);
         let save_key = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
         if ctx.input_mut(|i| i.consume_shortcut(&save_key)) && self.unsaved() && problems.is_empty()
         {
@@ -1064,7 +1089,8 @@ fn main() -> eframe::Result<()> {
         Some("--daemon") => std::process::exit(gatelinkvpn_helper::daemon_main()),
         _ => {}
     }
-    // the helper's registration: macOS asks the user to allow it now, not in the middle of the first connection
+    // the helper's registration: the window says now that it has to be allowed, not in the middle of the first
+    // connection
     #[cfg(target_os = "macos")]
     std::thread::spawn(gatelinkvpn_platform_macos::launcher::register_early);
     // RUST_LOG=info/debug shows renderer / windowing backend diagnostics (eframe, egui_glow, winit, glutin)

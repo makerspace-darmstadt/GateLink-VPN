@@ -67,6 +67,12 @@ pub fn ensure() -> State {
     }
 }
 
+/// Whether the helper is registered and still waits for the user to allow it. Registers nothing.
+pub fn approval_pending() -> bool {
+    // SAFETY: property read on a live object
+    bundled() && unsafe { service().status() } == SMAppServiceStatus::RequiresApproval
+}
+
 /// Register the helper anew: for one that macOS reports as enabled and that can't be reached. Seen with a socket
 /// file that something else left in the helper's place, and reported after the app bundle was replaced by
 /// another version; `ensure` alone leaves such a helper as it is.

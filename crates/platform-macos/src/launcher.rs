@@ -84,13 +84,32 @@ impl HelperLauncher for Daemon {
     }
 }
 
-/// Register the helper when the app starts, so macOS asks the user to allow it then and not in the middle of
-/// the first connection. Does nothing in a copy that isn't the app bundle. Whether it is allowed is looked at
-/// when connecting.
+/// The helper is registered and the user hasn't allowed it yet, as far as this program has seen.
+static AWAITS_APPROVAL: AtomicBool = AtomicBool::new(false);
+
+/// Register the helper when the app starts, so the window can say then that it has to be allowed, and not in
+/// the middle of the first connection. Opens nothing: the window shows a notice with a button to System
+/// Settings. Does nothing in a copy that isn't the app bundle. Whether it is allowed is looked at again when
+/// connecting.
 pub fn register_early() {
-    if service::bundled() {
-        let _ = service::ensure();
+    if service::bundled() && service::ensure() == State::NeedsApproval {
+        AWAITS_APPROVAL.store(true, Ordering::Relaxed);
     }
+}
+
+/// Whether the helper waited for the user's approval when this program last looked (for a notice in the window).
+pub fn awaits_approval() -> bool {
+    AWAITS_APPROVAL.load(Ordering::Relaxed)
+}
+
+/// Look again whether the helper still waits for approval. Cheap; registers nothing.
+pub fn recheck_approval() {
+    AWAITS_APPROVAL.store(service::approval_pending(), Ordering::Relaxed);
+}
+
+/// Open System Settings where the user allows the helper.
+pub fn open_approval_settings() {
+    service::open_settings();
 }
 
 /// The helper's socket is missing or nobody listens on it.
@@ -156,6 +175,7 @@ fn usable(state: State) -> Result<(), String> {
     match state {
         State::Enabled => Ok(()),
         State::NeedsApproval => {
+            AWAITS_APPROVAL.store(true, Ordering::Relaxed);
             service::open_settings();
             Err(gatelinkvpn_core::diag(
                 "error",
