@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/core", "crates/strongswan", "crates/platform-linux", "crates/platform-macos", "crates/platform-windows", "crates/helper", "crates/gui"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 # the version rust-toolchain.toml pins: the one everything is built and tested with
 rust-version = "1.96"
