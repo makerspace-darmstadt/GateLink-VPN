@@ -3,7 +3,12 @@
 <!-- One line per paragraph and per list item in this file: a version's section becomes the text of its GitHub
      release, where a line break inside a paragraph would show. -->
 
-## Unreleased
+## 0.2.0 (2026-12-12)
+
+### Added
+
+- A package for Arch Linux and Manjaro (`.pkg.tar.zst`, x86-64): install it with `sudo pacman -U <file>`. pacman then names the optional packages that hand the VPN's DNS servers to the system (`systemd-resolvconf` or `openresolv`).
+- macOS: while the background helper still has to be allowed, the window shows a notice with a button that opens Login Items. The helper is registered when the app starts, not at the first connect.
 
 ### Fixed
 
@@ -26,6 +31,7 @@
 
 ### Removed
 
+- Single sign-on: fetching a certificate the FortiGate left out of its chain. The FortiGate's SSO port has to send its whole chain.
 - Backup gateways. A connection has one gateway; `backup_gateways` in a connection file is ignored.
 - Linux: the DNS settings for a system strongSwan older than 5.9.9.
 
