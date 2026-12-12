@@ -74,6 +74,23 @@ impl Established {
         r
     }
 
+    /// Whether the routes would take the gateway's own address into the tunnel, or block it. Then it needs a route
+    /// of its own outside the tunnel first, or the IKE and ESP packets to it go into the tunnel and are lost.
+    /// IPv4 gateway: a routed network holds its address, in a split tunnel too. One reached over IPv6 (NAT64):
+    /// a routed IPv6 network does, or all IPv4 is routed, which brings the IPv6 block.
+    pub fn routes_cover_gateway(&self, o: &TunnelOpts) -> bool {
+        match self.gateway {
+            IpAddr::V4(g) => self.wanted(o).iter().any(|n| n.contains(&Ipv4Net::host(g))),
+            IpAddr::V6(g) => {
+                self.wanted(o).iter().any(|n| n.prefix() == 0)
+                    || self
+                        .wanted6(o)
+                        .iter()
+                        .any(|n| n.contains(&Ipv6Net::host(g)))
+            }
+        }
+    }
+
     fn chosen(&self, o: &TunnelOpts) -> Vec<Ipv4Net> {
         o.routes
             .clone()
@@ -356,6 +373,47 @@ mod tests {
             ]
         );
         assert_eq!(e.dns_hosts(&opts()).0, nets(&["10.20.0.53/32"]));
+    }
+
+    #[test]
+    fn a_gateway_inside_a_routed_network_needs_its_own_route() {
+        let nets = |v: &[&str]| -> Vec<Ipv4Net> { v.iter().map(|n| n.parse().unwrap()).collect() };
+        let mut e = Established {
+            gateway: Ipv4Addr::new(203, 0, 113, 10).into(),
+            v6: Established6::default(),
+            vip: Ipv4Addr::new(10, 98, 0, 2),
+            remote_ts: nets(&["10.10.0.0/16"]),
+            split_include: vec![],
+            dns: vec![],
+            dns_domains: vec![],
+        };
+        let custom = |routes: &[&str]| TunnelOpts {
+            routes: Some(nets(routes)),
+            ..opts()
+        };
+        assert!(!e.routes_cover_gateway(&opts()), "a split tunnel elsewhere");
+        assert!(
+            e.routes_cover_gateway(&custom(&["0.0.0.0/0"])),
+            "all traffic"
+        );
+        // a split tunnel that holds the gateway's address: from the profile's list, or pushed by the gateway
+        assert!(e.routes_cover_gateway(&custom(&["203.0.113.0/24"])));
+        assert!(!e.routes_cover_gateway(&custom(&["203.0.112.0/24"])));
+        e.split_include = nets(&["203.0.113.8/29"]);
+        assert!(e.routes_cover_gateway(&opts()));
+
+        // reached over IPv6 (NAT64): IPv4 routes don't touch it, all IPv4 brings the IPv6 block
+        e.gateway = "64:ff9b::cb00:710a"
+            .parse::<std::net::Ipv6Addr>()
+            .unwrap()
+            .into();
+        assert!(!e.routes_cover_gateway(&opts()));
+        assert!(e.routes_cover_gateway(&custom(&["0.0.0.0/0"])));
+        e.v6.vip = Some("fd00:98::2".parse().unwrap());
+        e.v6.remote_ts = vec!["fd00:10::/64".parse().unwrap()];
+        assert!(!e.routes_cover_gateway(&opts()), "IPv6 routes elsewhere");
+        e.v6.remote_ts = vec![Ipv6Net::ALL];
+        assert!(e.routes_cover_gateway(&opts()), "all IPv6");
     }
 
     #[test]

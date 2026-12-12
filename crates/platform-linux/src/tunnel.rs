@@ -147,13 +147,7 @@ impl TunnelDevice for Tunnel {
         netlink::add_addr(self.index, est.vip)?;
         let mut routes = est.wanted(o);
         self.full = routes.iter().any(|r| r.prefix() == 0);
-        // what would take the gateway's own address into the tunnel, or block it: all IPv4 for an IPv4 gateway;
-        // for one reached over IPv6 (NAT64) the IPv6 routes, and the IPv6 block that comes with all IPv4
-        let covered = match est.gateway {
-            IpAddr::V4(_) => self.full,
-            IpAddr::V6(_) => self.full || est.v6.vip.is_some(),
-        };
-        if covered {
+        if est.routes_cover_gateway(o) {
             self.keep_gateway(est, log)?;
         }
         if self.full {
