@@ -6,7 +6,7 @@
 
 <p align="center">
   An open-source desktop VPN client for FortiGate IPsec dial-up gateways.<br>
-  Linux, macOS and Windows. No endpoint agent, no telemetry, no account.
+  Linux, macOS and Windows. VPN only, no endpoint agent, no telemetry, no account.
 </p>
 
 <p align="center">
@@ -17,51 +17,85 @@
 </p>
 
 <p align="center">
+  <a href="#usage">Usage</a> ·
   <a href="#features">Features</a> ·
-  <a href="#what-you-need">Requirements</a> ·
-  <a href="#the-gateway-side">Gateway</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#use">Use</a> ·
-  <a href="#what-it-does-not-do-yet">Limits</a> ·
+  <a href="#current-limitations">Limitations</a> ·
+  <a href="#for-administrators">Administrators</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#build-it-yourself">Build</a>
 </p>
 
-> [!NOTE]
-> **Status: early.** Version 0.4 is being tested by a small group. It works against FortiOS 8.0 in our lab, but
-> expect rough edges, and read [what is missing](#what-it-does-not-do-yet) first.
+<p align="center">
+  <img src="assets/screenshots/main-window.jpg" width="820" alt="The GateLink VPN window on macOS: two connections on the left, the selected one with its Connect button and settings on the right">
+</p>
 
-GateLink VPN connects a desktop to a FortiGate over IPsec with IKEv2. You sign in the way your gateway is set
-up: through single sign-on in the browser, with a username and password, with a certificate, or with a
-pre-shared key. The key
-exchange can be post-quantum or classical, so the client also fits gateways that have not moved to ML-KEM. It is
-a VPN client and nothing more.
+GateLink VPN is an OpenSource implementation of a VPN client aiming at general IPSec compatibility, but offering FortiGate specific features such as Single Sign On using your organizations settings.
+
+Since Fortinet has stopped the development of their VPN only client, this Open Source option provides a reliable alternative with modern crypto standards. Most authentication methods the FortiGate offers are supported (including password, certificate, and Single Sign On), and there are no tracking features. It is a VPN client and nothing more.
 
 It is an independent project, not made, endorsed or supported by Fortinet. FortiGate, FortiOS and FortiClient
 are trademarks of Fortinet, Inc.
 
+## Usage
+
+### Supported systems
+
+| | |
+|---|---|
+| Linux | Debian 12 or later, Ubuntu 24.04 or later, Fedora, RHEL 10; x86-64 or ARM64; a desktop with polkit |
+| macOS | macOS 14 or later, Apple silicon or Intel |
+| Windows | Windows 11 64bit |
+| Gateway | FortiGate with FortiOS 8.0 or later, IPsec dial-up with IKEv2 |
+
+The VPN client is Code Signed on Windows and Apple notarized for macOS.
+
+### Download
+
+Download the package for your system from the
+[releases page](https://github.com/makerspace-darmstadt/GateLink-VPN/releases):
+
+| System | Package |
+|---|---|
+| Linux | The `.deb` or `.rpm` for your processor, installed with your package manager. |
+| macOS | Open the `.dmg` and drag the app to Applications. On first start macOS asks you to allow its background helper. |
+| Windows | Run the `.msi`. |
+
+The macOS app is signed and notarized, the Windows installer is signed. Each release comes with a `SHA256SUMS`
+file, and `gh attestation verify <file> --repo makerspace-darmstadt/GateLink-VPN` shows that a package was built
+from this repository by its release workflow.
+
+### Quick start
+
+1. Start the app and choose **New Connection**, or **Import Connection…** if your administrator gave you a file.
+2. Enter the gateway's address and how it proves its identity (certificate or pre-shared key).
+3. Choose how you sign in: Single Sign On, username and password, a certificate, or the pre-shared key alone.
+4. **Connect.** With single sign-on your browser opens; the app continues when you are signed in.
+
+Encryption, transport, routing and DNS are under **Advanced**. A new connection starts on the Quantum-safe
+preset; for a gateway without post-quantum key exchange, switch to Classical there.
+
 ## Features
 
-### Sign-in
+GateLink VPN is a VPN client for IPsec with IKEv2, over UDP or over TCP. For now it is tailored to FortiGate
+gateways and tested only against them.
 
-| Method | What happens |
-|---|---|
-| Single sign-on (SAML) | Your browser opens the login page of your identity provider and the app connects once you are signed in. Tested with Keycloak. A second factor at the identity provider works, because it happens in the browser. |
-| Username and password | The classic sign-in over EAP, as FortiClient does it for IKEv2. The password can be kept in the system's keychain or asked for each time. |
-| Certificate | You prove who you are with a certificate and its private key instead of a password. Choose a `.p12`/`.pfx` file, or the certificate's and the key's PEM or DER files. The files stay where they are and are read at every connect; a passphrase is asked for once and kept in the system's keychain. RSA, ECDSA, Ed25519 and ML-DSA keys. The gateway has to show a certificate too. |
-| Pre-shared key only | No user sign-in; the shared key is all the gateway asks for. |
+### Linux, macOS and Windows
 
-With single sign-on you can also copy the login link instead of having the browser opened, and the app warns you
-when a connection signs in with a different account than last time.
+The same app runs on all three, installed from a package made for the system. The versions are listed under
+[supported systems](#supported-systems).
 
-### Gateway identity
+- A native window with a light and a dark look, a tray icon with Connect and Disconnect, and notifications when
+  a connection comes up or ends.
+- Passwords, keys and a certificate file's passphrase live in the system's keychain (Secret Service, macOS
+  Keychain, Windows Credential Manager), never in a file.
+- A status card with the connection's state and the bytes sent and received.
+- A log panel that shows what the app and the VPN engine are doing, with a verbose mode for troubleshooting.
+  Error messages say what to check.
 
-The gateway proves who it is with a certificate or with a pre-shared key. A certificate is checked against the
-system's trust store, or against a CA file you pick, and has to carry the gateway's name. The pre-shared key is
-there for gateways set up that way; anyone who knows it can pose as the gateway, so the certificate is the
-better choice where you have one.
+### Quantum-safe encryption
 
-### Encryption
+A new connection combines a classical key exchange with ML-KEM, a post-quantum one (RFC 9370). Traffic that
+someone records today stays protected if a quantum computer breaks the classical part later.
 
 There are three presets, and every algorithm can also be set by hand.
 
@@ -71,15 +105,39 @@ There are three presets, and every algorithm can also be set by hand.
 | CNSA 2.0 | The same with ML-KEM-1024 only |
 | Classical | AES-256-GCM or AES-256-CBC with ECP-384, no post-quantum key exchange |
 
-- The post-quantum presets combine a classical exchange with ML-KEM (RFC 9370). Classical is for gateways
-  without it, and the app says what you give up when you choose it.
+<p align="center">
+  <img src="assets/screenshots/encryption.jpg" width="560" alt="The advanced settings of a connection: IKEv2 over TCP, the Quantum-safe preset, and phase 1 with ML-KEM">
+</p>
+
+- Classical is for gateways without ML-KEM, and the app says what you give up when you choose it.
 - By hand you can pick AES-128, 192 or 256 in CBC mode, AES-128 or 256 in GCM mode, SHA-1 to SHA-512, and the
   DH groups 14, 19, 20 and 21, for phase 1 and phase 2 separately.
 - A post-quantum pre-shared key (RFC 8784) can be added to either kind of exchange, as optional or as required.
 - Perfect forward secrecy is on by default: every rekey does a fresh key exchange.
 - If the gateway doesn't offer what the connection asks for, the connection fails. It is never quietly weakened.
 
-### Networks that get in the way
+### Sign-in
+
+| Method | What happens |
+|---|---|
+| Single sign-on (SAML) | Your browser opens the login page of your identity provider and the app connects once you are signed in. Tested with Keycloak. A second factor at the identity provider works, because it happens in the browser. |
+| Username and password | The classic sign-in over EAP, as FortiClient does it for IKEv2. The password can be kept in the system's keychain or asked for each time. |
+| Certificate | You prove who you are with a certificate and its private key instead of a password. Choose a `.p12`/`.pfx` file, or the certificate's and the key's PEM or DER files. The files stay where they are and are read at every connect; a passphrase is asked for once and kept in the system's keychain. RSA, ECDSA and Ed25519 keys; ML-DSA keys are alpha. The gateway has to show a certificate too. |
+| Pre-shared key only | No user sign-in; the shared key is all the gateway asks for. |
+
+<p align="center">
+  <img src="assets/screenshots/sign-in.jpg" width="560" alt="The sign-in settings of a connection with single sign-on switched on">
+</p>
+
+With single sign-on you can also copy the login link instead of having the browser opened, and the app warns you
+when a connection signs in with a different account than last time.
+
+The gateway proves who it is as well, with a certificate or with a pre-shared key. A certificate is checked
+against the system's trust store, or against a CA file you pick, and has to carry the gateway's name. Anyone
+who knows the pre-shared key can pose as the gateway, so the certificate is the better choice where you have
+one.
+
+### Transport
 
 - IPsec over UDP with NAT traversal, or over a single TCP connection (RFC 9329) on a port of your choice where
   UDP is blocked.
@@ -105,68 +163,10 @@ gateway's DNS servers stay reachable when the routed networks leave them out: th
   their own credentials.
 - Connections are plain TOML files in your settings folder, so they can also be written or deployed by hand.
 
-### On the desktop
+## Current Limitations
 
-- A native window with a light and a dark look, a tray icon with Connect and Disconnect, and notifications when
-  a connection comes up or ends.
-- Passwords, keys and a certificate file's passphrase live in the system's keychain (Secret Service, macOS Keychain, Windows Credential
-  Manager), never in a file.
-- A status card with the connection's state and the bytes sent and received.
-- A log panel that shows what the app and the VPN engine are doing, with a verbose mode for troubleshooting.
-  Error messages say what to check.
-
-## What you need
-
-| | |
-|---|---|
-| Gateway | FortiGate with FortiOS 8.0 or later, IPsec dial-up with IKEv2 |
-| Linux | Debian 12 or later, Ubuntu 24.04 or later, Fedora, RHEL 10; x86-64 or ARM64; a desktop with polkit |
-| macOS | macOS 14 or later, Apple silicon or Intel |
-| Windows | Windows 11, x86-64 |
-
-## The gateway side
-
-For the administrator. The client connects to an ordinary IKEv2 dial-up tunnel with mode config; nothing has
-to be installed on the FortiGate. What is specific to this client:
-
-- **Key exchange.** A new connection uses the Quantum-safe preset, so phase 1 and phase 2 need
-  `addke1 ml-kem-1024` or `ml-kem-768` next to `dhgrp 20`, with `aes256gcm`. Without it, users switch the
-  connection to Classical.
-- **Sign-in.** Username and single sign-on run over EAP (`eap enable`, `eap-identity send-request`). Single
-  sign-on also needs `auth-ike-saml-port` and a certificate on that port that the users' systems trust. For a
-  certificate sign-in the gateway has to show a certificate too.
-- **Split DNS.** The domains come from `internal-domain-list`; `dns-suffix-search` does not reach this client.
-- **TCP.** `ike-tcp-service` and `ike-tcp-port` in the system settings.
-
-Reference configurations from our lab (FortiOS 8.0.3) are in [`examples/fortigate/`](examples/fortigate/):
-[`dial-up.conf`](examples/fortigate/dial-up.conf) for the tunnel with username or single sign-on,
-[`client-certificate.conf`](examples/fortigate/client-certificate.conf) for certificate sign-in, and
-[`options.conf`](examples/fortigate/options.conf) for TCP, DNS domains, a post-quantum pre-shared key and IPv6.
-
-## Install
-
-Download the package for your system from the [releases](https://github.com/makerspace-darmstadt/GateLink-VPN/releases):
-
-| System | Package |
-|---|---|
-| Linux | The `.deb` or `.rpm` for your processor, installed with your package manager. |
-| macOS | Open the `.dmg` and drag the app to Applications. On first start macOS asks you to allow its background helper. |
-| Windows | Run the `.msi`. |
-
-Each release comes with a `SHA256SUMS` file. The macOS app is signed and notarized, the Windows installer is
-signed.
-
-## Use
-
-1. Start the app and choose **New Connection**, or **Import Connection…** if your administrator gave you a file.
-2. Enter the gateway's address and how it proves its identity (certificate or pre-shared key).
-3. Choose how you sign in: Single Sign On, username and password, a certificate, or the pre-shared key alone.
-4. **Connect.** With single sign-on your browser opens; the app continues when you are signed in.
-
-Encryption, transport, routing and DNS are under **Advanced**. A new connection starts on the Quantum-safe
-preset; for a gateway without post-quantum key exchange, switch to Classical there.
-
-## What it does not do (yet)
+0.1.0 is the first release. It works against FortiOS 8.0 in our lab, but expect rough edges. It does not do
+the following:
 
 - SSL VPN, IKEv1, or any FortiClient feature beyond the IPsec VPN (endpoint compliance, ZTNA, EMS).
 - One-time codes or push (FortiToken) as a second factor inside the VPN login. Left out on purpose: FortiOS
@@ -175,10 +175,21 @@ preset; for a gateway without post-quantum key exchange, switch to Classical the
   the system's certificate store or on a smart card: certificate and key have to be in files you choose.
 - Connecting automatically at login, or reconnecting on its own. Left out on purpose: you connect, and you
   connect again.
-- Post-quantum authentication as something to rely on. The key exchange is quantum-safe; the proofs of identity
-  are usually classical. ML-DSA certificates work in our lab against FortiOS 8.0.3, which needs
-  `digital-signature-auth enable` on the gateway: signing in with an ML-DSA-65 certificate on Linux and macOS,
-  and a gateway that shows one on Linux. That is a few lab runs, not broad testing.
+- Post-quantum authentication as something to rely on. ML-DSA certificates are alpha and untested. The key
+  exchange is quantum-safe without them.
+- Windows as an ordinary user with the firewall on: not tested yet. It is tested with an administrator's
+  account.
+
+## For administrators
+
+Nothing has to be installed on the FortiGate: the client connects to an ordinary IKEv2 dial-up tunnel with
+mode config. A new connection uses the Quantum-safe preset, so phase 1 and phase 2 need ML-KEM (`addke1`) next
+to `dhgrp 20`. Without it, users switch the connection to Classical.
+
+Reference configurations from our lab (FortiOS 8.0.3) are in [`examples/fortigate/`](examples/fortigate/):
+[`dial-up.conf`](examples/fortigate/dial-up.conf) for the tunnel with username or single sign-on,
+[`client-certificate.conf`](examples/fortigate/client-certificate.conf) for certificate sign-in, and
+[`options.conf`](examples/fortigate/options.conf) for TCP, DNS domains, a post-quantum pre-shared key and IPv6.
 
 ## How it works
 
@@ -195,28 +206,33 @@ FortiGate needs (IPsec over TCP, and the routes and DNS settings the gateway han
 
 ## Build it yourself
 
-You need Rust (the version in `rust-toolchain.toml`), Docker, and [Task](https://taskfile.dev).
+You need Rust (the version in `rust-toolchain.toml`) and Docker; for the Linux packages also
+[Task](https://taskfile.dev), for the macOS app a Mac with Xcode's command line tools.
 
 ```bash
-cargo test --workspace     # tests on your machine
-task linux                 # .deb and .rpm, built in a container
-task macos                 # the macOS app and disk image (on a Mac)
-task windows               # the Windows installer, cross-built in a container
+cargo test --workspace               # tests on your machine
+task linux                           # .deb and .rpm, built in a container
+sh packaging/macos/build-engine.sh   # macOS: OpenSSL and strongSwan, once
+sh packaging/macos/bundle.sh         # macOS: the app, signed ad hoc
+sh packaging/windows/build.sh        # the Windows installer, unsigned, cross-built in a container
 ```
 
-The results land in `dist/`. How a release is made is described in
-[`RELEASING.md`](RELEASING.md).
+The results land in `dist/`. An app signed ad hoc is enough to look at, but macOS won't let it register its
+helper, so it cannot connect; that takes a Developer ID (`IDENTITY`, see the top of the script). The Windows
+build expects the official Wintun archive unpacked in `third_party/wintun/`; the script's first lines say which
+one. Released packages are built and signed by GitHub from a version tag, as [`RELEASING.md`](RELEASING.md)
+describes.
 
 ## Feedback
 
-Problems, security problems included, and wishes go to the [issue tracker](https://github.com/makerspace-darmstadt/GateLink-VPN/issues). If something
-fails, the log panel in the app has the details; please include it. It is written to leave out passwords and
-keys, but it does show your gateway's address and your user name. What changed in each version is in
-[`CHANGELOG.md`](CHANGELOG.md).
+Problems, security problems included, and wishes go to the
+[issue tracker](https://github.com/makerspace-darmstadt/GateLink-VPN/issues). If something fails, the log panel
+in the app has the details; please include it. It is written to leave out passwords and keys, but it does show
+your gateway's address and your user name. What changed in each version is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Licence
 
-GateLink VPN is free software under the [GNU General Public License, version 3 or later](LICENSE). The packages include the open-source components named above and others, each under
-its own licence. The details are in [`NOTICE.md`](NOTICE.md) and
-[`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt); the source of everything in a package is published with
-each release.
+GateLink VPN is free software under the [GNU General Public License, version 3 or later](LICENSE). The
+packages include the open-source components named above and others, each under its own licence. The details are
+in [`NOTICE.md`](NOTICE.md) and [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt); the source of everything
+in a package is published with each release.
