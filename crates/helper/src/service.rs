@@ -13,30 +13,32 @@ use gatelinkvpn_core::protocol::BackendEvent;
 use gatelinkvpn_platform_windows::pipe::{self, Listener, Pipe};
 use gatelinkvpn_platform_windows::{dns, route};
 use gatelinkvpn_strongswan::{charon, winsys};
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{
-    ERROR_FAILED_SERVICE_CONTROLLER_CONNECT, GetLastError, NO_ERROR,
+use windows_service::service::{
+    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
 };
-use windows_sys::Win32::System::Services::{
-    RegisterServiceCtrlHandlerExW, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP,
-    SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_RUNNING,
-    SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STOP_PENDING, SERVICE_STOPPED,
-    SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS, SetServiceStatus, StartServiceCtrlDispatcherW,
+use windows_service::service_control_handler::{
+    self, ServiceControlHandlerResult, ServiceStatusHandle,
 };
+use windows_service::{define_windows_service, service_dispatcher};
 
 /// The service's name in the service manager (the installer registers it under this name).
 pub const NAME: &str = "gatelinkvpn";
 /// How long a session gets to tear down when the service is stopped.
 const TEARDOWN: Duration = Duration::from_secs(8);
+/// ERROR_FAILED_SERVICE_CONTROLLER_CONNECT: the program wasn't started by the service manager.
+const NOT_A_SERVICE: i32 = 1063;
 
 static STOPPING: AtomicBool = AtomicBool::new(false);
 static SESSIONS: AtomicUsize = AtomicUsize::new(0);
-static STATUS: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+/// Where the service reports its state; empty when it runs from a console.
+static STATUS: OnceLock<ServiceStatusHandle> = OnceLock::new();
 
 fn log_file() -> PathBuf {
     Path::new(charon::RUN_DIR)
@@ -245,93 +247,69 @@ fn run() -> i32 {
     0
 }
 
-fn report(state: u32, exit: u32) {
-    let handle = STATUS.load(Ordering::SeqCst);
-    if handle.is_null() {
+fn report(state: ServiceState, exit: u32) {
+    let Some(handle) = STATUS.get() else {
         return;
-    }
-    let status = SERVICE_STATUS {
-        dwServiceType: SERVICE_WIN32_OWN_PROCESS,
-        dwCurrentState: state,
-        dwControlsAccepted: if state == SERVICE_RUNNING {
-            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN
-        } else {
-            0
-        },
-        dwWin32ExitCode: exit,
-        dwServiceSpecificExitCode: 0,
-        dwCheckPoint: 0,
-        // stopping waits for the sessions to tear down
-        dwWaitHint: (TEARDOWN.as_millis() as u32) + 4000,
     };
-    // SAFETY: the handle the service manager gave us and a complete structure
-    unsafe { SetServiceStatus(handle, &status) };
+    let _ = handle.set_service_status(ServiceStatus {
+        service_type: ServiceType::OWN_PROCESS,
+        current_state: state,
+        controls_accepted: if state == ServiceState::Running {
+            ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN
+        } else {
+            ServiceControlAccept::empty()
+        },
+        exit_code: ServiceExitCode::Win32(exit),
+        checkpoint: 0,
+        // stopping waits for the sessions to tear down
+        wait_hint: TEARDOWN + Duration::from_secs(4),
+        process_id: None,
+    });
 }
 
-unsafe extern "system" fn on_control(
-    control: u32,
-    _event: u32,
-    _data: *mut core::ffi::c_void,
-    _context: *mut core::ffi::c_void,
-) -> u32 {
-    match control {
-        SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => {
-            STOPPING.store(true, Ordering::SeqCst);
-            report(SERVICE_STOP_PENDING, NO_ERROR);
-        }
-        SERVICE_CONTROL_INTERROGATE => {}
-        _ => {}
+/// What the service manager asks of the service. Every request is answered with "no error"; stop and shutdown
+/// tell the sessions to end first.
+fn on_control(control: ServiceControl) -> ServiceControlHandlerResult {
+    if matches!(control, ServiceControl::Stop | ServiceControl::Shutdown) {
+        STOPPING.store(true, Ordering::SeqCst);
+        report(ServiceState::StopPending, 0);
     }
-    NO_ERROR
+    ServiceControlHandlerResult::NoError
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
-
-unsafe extern "system" fn service_entry(_argc: u32, _argv: *mut *mut u16) {
-    let name = wide(NAME);
-    // SAFETY: a NUL-terminated name and a handler that lives as long as the program
-    let handle =
-        unsafe { RegisterServiceCtrlHandlerExW(name.as_ptr(), Some(on_control), std::ptr::null()) };
-    if handle.is_null() {
+fn service_entry(_arguments: Vec<OsString>) {
+    // a plain function, nothing captured: windows-service frees the handler's state at the first stop request,
+    // and the service manager may still ask for the service's state after that
+    let Ok(handle) = service_control_handler::register(NAME, on_control) else {
         return;
-    }
-    STATUS.store(handle, Ordering::SeqCst);
-    report(SERVICE_START_PENDING, NO_ERROR);
-    report(SERVICE_RUNNING, NO_ERROR);
+    };
+    let _ = STATUS.set(handle);
+    report(ServiceState::StartPending, 0);
+    report(ServiceState::Running, 0);
     let code = run();
-    report(SERVICE_STOPPED, code as u32);
+    report(ServiceState::Stopped, code as u32);
 }
+
+define_windows_service!(ffi_service_main, service_entry);
 
 /// Entry point for `gatelinkvpn --service`.
 pub fn service_main() -> i32 {
-    let mut name = wide(NAME);
-    let table = [
-        SERVICE_TABLE_ENTRYW {
-            lpServiceName: name.as_mut_ptr(),
-            lpServiceProc: Some(service_entry),
-        },
-        SERVICE_TABLE_ENTRYW {
-            lpServiceName: std::ptr::null_mut(),
-            lpServiceProc: None,
-        },
-    ];
-    // SAFETY: a table ended by an empty entry; returns when the service has stopped
-    if unsafe { StartServiceCtrlDispatcherW(table.as_ptr()) } != 0 {
-        return 0;
-    }
-    // SAFETY: no preconditions
-    match unsafe { GetLastError() } {
+    // returns when the service has stopped
+    let code = match service_dispatcher::start(NAME, ffi_service_main) {
+        Ok(()) => return 0,
+        Err(windows_service::Error::Winapi(e)) => e.raw_os_error().unwrap_or(0),
+        Err(e) => {
+            eprintln!("gatelinkvpn service: {e}");
+            return 1;
+        }
+    };
+    if code == NOT_A_SERVICE {
         // not started by the service manager: an administrator's console, for development
-        ERROR_FAILED_SERVICE_CONTROLLER_CONNECT => {
-            eprintln!("gatelinkvpn service: not started as a service: serving from this console");
-            run()
-        }
-        e => {
-            eprintln!("gatelinkvpn service: Windows error {e}");
-            1
-        }
+        eprintln!("gatelinkvpn service: not started as a service: serving from this console");
+        run()
+    } else {
+        eprintln!("gatelinkvpn service: Windows error {code}");
+        1
     }
 }
 

@@ -15,18 +15,20 @@ gatelinkvpn-strongswan.workspace = true
 gatelinkvpn-platform-linux.workspace = true
 libc.workspace = true
 serde_json.workspace = true
+signal-hook = { version = "0.4.6", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gatelinkvpn-strongswan.workspace = true
 gatelinkvpn-platform-macos.workspace = true
 libc.workspace = true
 serde_json.workspace = true
+signal-hook = { version = "0.4.6", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 gatelinkvpn-strongswan.workspace = true
 gatelinkvpn-platform-windows.workspace = true
 serde_json.workspace = true
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Services"] }
+windows-service = "0.8.1"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dev-dependencies]
 vec1.workspace = true

@@ -277,39 +277,25 @@ pub fn lock() -> Result<std::fs::File, String> {
     lock_at(&Path::new(RUN_DIR).join("lock"))
 }
 
-/// Windows: the file is opened without sharing, so a second open fails while the first is held.
-#[cfg(windows)]
+/// The lock is on the open file (flock, LockFileEx), not on opening it: whoever else has the file open, a virus
+/// scanner for one, is no session. Only a second lock is.
 fn lock_at(path: &Path) -> Result<std::fs::File, String> {
-    use std::os::windows::fs::OpenOptionsExt;
-    const SHARING_VIOLATION: i32 = 32;
-    std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .share_mode(0)
-        .open(path)
-        .map_err(|e| match e.raw_os_error() {
-            Some(SHARING_VIOLATION) => {
-                "a VPN session is already running; disconnect it first".to_string()
-            }
-            _ => format!("{}: {e}", path.display()),
-        })
-}
-
-#[cfg(unix)]
-fn lock_at(path: &Path) -> Result<std::fs::File, String> {
-    use std::os::fd::AsRawFd;
-    let f = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .mode(0o600)
+    let mut open = std::fs::OpenOptions::new();
+    open.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    open.mode(0o600);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // others may read and write but not delete or rename it while it is held
+        const FILE_SHARE_READ_WRITE: u32 = 1 | 2;
+        open.share_mode(FILE_SHARE_READ_WRITE);
+    }
+    let f = open
         .open(path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    // SAFETY: flock(2) on a file descriptor we own
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err("a VPN session is already running; disconnect it first".into());
-    }
+    f.try_lock()
+        .map_err(|_| "a VPN session is already running; disconnect it first".to_string())?;
     Ok(f)
 }
 
@@ -1876,6 +1862,8 @@ mod tests {
             lock_at(&path).unwrap_err(),
             "a VPN session is already running; disconnect it first"
         );
+        // somebody who only has the file open is no session
+        let _open = std::fs::File::open(&path).unwrap();
         drop(first);
         // a process another test is starting has a copy of our descriptor, and so the lock, until it execs
         use std::time::{Duration, Instant};

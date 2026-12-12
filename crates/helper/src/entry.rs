@@ -6,21 +6,15 @@ use gatelinkvpn_core::protocol::{BackendEvent, BackendRequest};
 use std::io::BufRead;
 use std::sync::atomic::Ordering;
 
-#[cfg(unix)]
-extern "C" fn on_signal(_: libc::c_int) {
-    STOP.store(true, Ordering::SeqCst);
-}
-
 /// Take the signals that end a session, and refuse to run without root.
 #[cfg(unix)]
 fn prepare() -> Result<(), String> {
-    // SAFETY: on_signal only stores to an atomic, which is async-signal-safe; SIG_IGN needs no handler.
-    unsafe {
-        libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGHUP, on_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        signal_hook::flag::register(signal, &STOP)
+            .map_err(|e| format!("taking signal {signal}: {e}"))?;
     }
+    // SAFETY: SIG_IGN needs no handler.
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
     // SAFETY: geteuid has no preconditions and can't fail.
     if unsafe { libc::geteuid() } != 0 {
         return Err("backend must run as root".into());
@@ -75,5 +69,23 @@ pub fn privileged_main(run: fn(&BackendRequest) -> Result<(), String>) -> i32 {
             status(BackendEvent::Disconnected);
             1
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_signals_that_end_a_session_set_the_stop_flag() {
+        // not root in tests: prepare refuses, after it has taken the signals
+        let _ = prepare();
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            STOP.store(false, Ordering::SeqCst);
+            // SAFETY: raise has no preconditions; the handler has run when it returns
+            unsafe { libc::raise(signal) };
+            assert!(STOP.load(Ordering::SeqCst), "signal {signal}");
+        }
+        STOP.store(false, Ordering::SeqCst);
     }
 }
