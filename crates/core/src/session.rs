@@ -6,14 +6,13 @@
 //!   * afterwards the channel is a control channel: "disconnect" or EOF (app closed/crashed) => teardown;
 //!   * progress comes back as `@@{json}` lines, other lines are log output (see `protocol`).
 
-use crate::config::{
-    self, Config, FortiGate, GatewayAuthMethod, Profile, RouteMode, UserAuth, Vpn,
-};
+use crate::config::{self, Config, FortiGate, GatewayAuthMethod, Profile, RouteMode, UserAuth};
+use crate::diag::{ConnectError, Fix};
 use crate::engine::HelperLauncher;
-use crate::net::{Host, Port, Secret};
+use crate::net::{Host, Secret};
 use crate::protocol::{
-    BackendEvent, BackendRequest, BackupGateway, CertDer, ClientAuth, EapIdentity, GatewayAuth,
-    PpkRequest, Routes, TrustAnchors,
+    BackendEvent, BackendRequest, CertDer, ClientAuth, EapIdentity, GatewayAuth, PpkRequest,
+    Routes, TrustAnchors,
 };
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,7 +25,7 @@ pub enum Event {
     /// progress, from SAML or from the privileged helper
     Backend(BackendEvent),
     Elevating,
-    Error(String),
+    Error(ConnectError),
     Finished,
 }
 
@@ -127,20 +126,14 @@ fn no_token() -> String {
     )
 }
 
-/// How FortiGate connection `p` authenticates: SSO -> (UID, SAML token), EAP login -> (username, password),
+/// How connection `p` authenticates: SSO -> (UID, SAML token), EAP login -> (username, password),
 /// certificate -> the files' contents read here as the user, else PSK only.
 pub fn client_auth(
     cfg: &Config,
     p: &FortiGate,
     sso_token: Option<Secret>,
-) -> Result<ClientAuth, String> {
-    let missing = || {
-        missing(
-            "a username and password",
-            "with SSO off, this connection signs in with them",
-            "enter them under Sign-in, or turn on Single Sign On",
-        )
-    };
+) -> Result<ClientAuth, ConnectError> {
+    let missing = || ConnectError::Missing(Fix::Credentials);
     match (p.sso.enabled, p.auth.mode) {
         (true, _) => Ok(ClientAuth::Eap {
             identity: EapIdentity::Uid(cfg.uid),
@@ -169,14 +162,14 @@ pub fn client_auth(
     }
 }
 
-/// The backend request for FortiGate connection `p` with pre-shared key `psk`. The settings' types already guarantee
-/// valid values; this refuses what's missing.
+/// The backend request for connection `p` with pre-shared key `psk`. The settings' types already guarantee valid
+/// values; this refuses what's missing.
 pub fn build_request(
     cfg: &Config,
     psk: &str,
     p: &FortiGate,
     auth: ClientAuth,
-) -> Result<BackendRequest, String> {
+) -> Result<BackendRequest, ConnectError> {
     let proposals = |v: &[crate::net::Proposal], phase: &str| {
         Vec1::try_from_vec(v.to_vec()).map_err(|_| {
             missing(
@@ -196,7 +189,8 @@ pub fn build_request(
                     "a network to route",
                     "routing is set to only listed networks, and the list is empty",
                     "enter one under Advanced → Network, or choose another routing option",
-                ));
+                )
+                .into());
             }
             Routes::Custom {
                 v4: p.network.custom_routes.clone(),
@@ -205,25 +199,15 @@ pub fn build_request(
         }
     };
     Ok(BackendRequest {
-        gateway: p.gateway.clone().ok_or_else(|| {
-            missing(
-                "a remote gateway",
-                "it's the FortiGate's address",
-                "enter it under Connection → Remote Gateway",
-            )
-        })?,
-        backup_gateways: backup_gateways(p)?,
+        gateway: p
+            .gateway
+            .clone()
+            .ok_or(ConnectError::Missing(Fix::Gateway))?,
         ike_port: p.contact_port(),
         transport: p.ike.transport,
         gateway_auth: gateway_auth(p)?,
         psk: if p.needs_psk() {
-            Some(Secret::new(psk.to_string()).map_err(|_| {
-                missing(
-                    "a pre-shared key",
-                    "the FortiGate proves who it is with it, also when you sign in with SSO. Ask your administrator for it",
-                    "enter it under Connection → Pre-shared Key",
-                )
-            })?)
+            Some(Secret::new(psk.to_string()).map_err(|_| ConnectError::Missing(Fix::Psk))?)
         } else {
             None
         },
@@ -287,91 +271,6 @@ fn ppk(p: &FortiGate) -> Result<Option<PpkRequest>, String> {
         })?,
         required: p.ppk.required,
     }))
-}
-
-/// The profile's backup gateways as the helper needs them: with the name on each one's certificate when the
-/// gateways prove themselves with one.
-fn backup_gateways(p: &FortiGate) -> Result<Vec<BackupGateway>, String> {
-    let cert = p.gateway_auth.method == GatewayAuthMethod::Certificate;
-    p.gateways()
-        .into_iter()
-        .skip(1)
-        .map(|gateway| {
-            let cert_name = if cert {
-                Some(p.cert_name_for(&gateway).ok_or_else(|| {
-                    missing(
-                        "the name on the gateways' certificate",
-                        &format!("the backup gateway {gateway} is an IP address, so the name can't be taken from it"),
-                        "enter it under Connection → Certificate Name",
-                    )
-                })?)
-            } else {
-                None
-            };
-            Ok(BackupGateway { gateway, cert_name })
-        })
-        .collect()
-}
-
-/// How long a gateway gets to accept a connection on its SSO port before the next one is tried.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
-
-/// Whether `gateway` accepts a TCP connection on `port`; Err says why not.
-fn tcp_probe(gateway: &Host, port: Port) -> Result<(), String> {
-    use std::net::{TcpStream, ToSocketAddrs};
-    let addrs: Vec<_> = (gateway.to_string(), port.get())
-        .to_socket_addrs()
-        .map_err(|e| format!("its name can't be resolved ({e})"))?
-        .take(4)
-        .collect();
-    let mut last = "its name has no address".to_string();
-    for a in addrs {
-        match TcpStream::connect_timeout(&a, PROBE_TIMEOUT) {
-            Ok(_) => return Ok(()),
-            Err(e) => last = e.to_string(),
-        }
-    }
-    Err(last)
-}
-
-/// The first of `gateways` that `probe` finds reachable, as its index. The SSO login is good for one gateway only,
-/// so the choice is made before it. Err when none answers.
-fn pick_gateway(
-    gateways: &[Host],
-    port: Port,
-    probe: &dyn Fn(&Host) -> Result<(), String>,
-    cancel: &AtomicBool,
-    log: &dyn Fn(String),
-) -> Result<usize, String> {
-    for (i, g) in gateways.iter().enumerate() {
-        if cancel.load(Ordering::SeqCst) {
-            return Ok(0);
-        }
-        match probe(g) {
-            Ok(()) => {
-                if i > 0 {
-                    log(format!("using the backup gateway {g}"));
-                }
-                return Ok(i);
-            }
-            Err(_) if cancel.load(Ordering::SeqCst) => return Ok(0),
-            Err(e) => log(format!(
-                "{g} doesn't answer on the SSO port {}: {e}",
-                port.get()
-            )),
-        }
-    }
-    let tried = gateways
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(", ");
-    Err(crate::diag(
-        "error",
-        "none of the gateways answers",
-        &format!("tried {tried} on the SSO port {}", port.get()),
-        "check the network connection, Connection → Remote Gateway and Advanced → VPN Settings → Backup Gateways",
-    ))
 }
 
 /// The largest CA file read: a bundle of a few certificates is some kB, a whole system store about 250 kB.
@@ -443,13 +342,13 @@ fn gateway_auth(p: &FortiGate) -> Result<GatewayAuth, String> {
 }
 
 /// Everything that would make the connection fail after the SSO login and the password prompt: all settings, the
-/// PSK, and username + password without SSO. Only the SSO token can't be checked yet.
-fn preflight(cfg: &Config, psk: &str, p: &FortiGate) -> Result<(), String> {
-    build_request(cfg, psk, p, ClientAuth::PskOnly)?;
+/// PSK, and username + password without SSO. Only the SSO token can't be checked yet. Returns the gateway.
+fn preflight(cfg: &Config, psk: &str, p: &FortiGate) -> Result<Host, ConnectError> {
+    let req = build_request(cfg, psk, p, ClientAuth::PskOnly)?;
     if !p.sso.enabled {
         client_auth(cfg, p, None)?;
     }
-    Ok(())
+    Ok(req.gateway)
 }
 
 fn run(
@@ -459,54 +358,16 @@ fn run(
     control: &Control,
     cancel: &Arc<AtomicBool>,
     send: Sink,
-) -> Result<(), String> {
-    match &p.vpn {
-        Vpn::FortiGate(f) => run_fortigate(cfg, &p.psk, f, launcher, control, cancel, send),
-    }
-}
-
-fn run_fortigate(
-    cfg: &Config,
-    psk: &str,
-    p: &FortiGate,
-    launcher: &dyn HelperLauncher,
-    control: &Control,
-    cancel: &Arc<AtomicBool>,
-    send: Sink,
-) -> Result<(), String> {
+) -> Result<(), ConnectError> {
     if let Some(why) = launcher.missing_engine() {
-        return Err(why);
+        return Err(why.into());
     }
-    preflight(cfg, psk, p)?;
+    let (psk, p) = (&p.psk, &p.fortigate);
+    let gateway = preflight(cfg, psk, p)?;
 
     // ---- 1. SAML, unprivileged, in-process (SSO profiles only) ----
-    // an SSO token is good for the gateway that issued it: with backups, find one that answers first. Without
-    // SSO the helper goes through the list itself.
-    let mut chosen = None;
     let sso_token = if p.sso.enabled {
-        let gateways = p.gateways();
-        let i = if gateways.len() > 1 {
-            let s = send.clone();
-            pick_gateway(
-                &gateways,
-                p.sso.port,
-                // in the background, so Cancel doesn't wait for a gateway that is silent
-                &|g| {
-                    let (g, port) = (g.clone(), p.sso.port);
-                    crate::saml::in_background(cancel, move || tcp_probe(&g, port))
-                        .unwrap_or_else(|_| Err("cancelled".into()))
-                },
-                cancel,
-                &move |m| s(Event::Log(m)),
-            )?
-        } else {
-            0
-        };
-        if cancel.load(Ordering::SeqCst) {
-            return Ok(());
-        }
-        chosen = Some(i);
-        Some(sso_login(cfg, p, &gateways[i], cancel, send.clone())?)
+        Some(sso_login(cfg, p, &gateway, cancel, send.clone())?)
     } else {
         None
     };
@@ -516,13 +377,10 @@ fn run_fortigate(
     let sso_token = sso_token
         .map(|t| Secret::new(t).map_err(|_| no_token()))
         .transpose()?;
-    let mut req = build_request(cfg, psk, p, client_auth(cfg, p, sso_token)?)?;
-    if let Some(i) = chosen {
-        req.use_only(i);
-    }
+    let req = build_request(cfg, psk, p, client_auth(cfg, p, sso_token)?)?;
 
     // ---- 2. IKE + tunnel in the privileged helper ----
-    launcher.run(&req, control, cancel, send)
+    Ok(launcher.run(&req, control, cancel, send)?)
 }
 
 /// SAML login; Err("") on user cancel.
@@ -677,9 +535,9 @@ mod tests {
     fn profile() -> (Config, Profile) {
         let cfg = Config::default();
         let mut p = cfg.profiles[0].clone();
-        p.fg().gateway = Some("vpn.example.com".parse().unwrap());
-        p.fg().gateway_auth.method = GatewayAuthMethod::Psk;
-        p.fg().sso.enabled = true;
+        p.fortigate.gateway = Some("vpn.example.com".parse().unwrap());
+        p.fortigate.gateway_auth.method = GatewayAuthMethod::Psk;
+        p.fortigate.sso.enabled = true;
         p.psk = "k".into();
         (cfg, p)
     }
@@ -737,195 +595,67 @@ mod tests {
     }
 
     #[test]
-    fn cancel_doesnt_go_on_to_the_next_gateway() {
-        let cancel = AtomicBool::new(false);
-        let gateways: Vec<Host> = vec!["a.example".parse().unwrap(), "b.example".parse().unwrap()];
-        let asked = std::cell::Cell::new(0);
-        let said = std::cell::RefCell::new(Vec::new());
-        let r = pick_gateway(
-            &gateways,
-            Port::try_from(443).unwrap(),
-            &|_| {
-                asked.set(asked.get() + 1);
-                cancel.store(true, Ordering::SeqCst);
-                Err("cancelled".into())
-            },
-            &cancel,
-            &|m| said.borrow_mut().push(m),
-        );
-        assert_eq!((r, asked.get()), (Ok(0), 1), "no second gateway, no error");
-        assert!(said.borrow().is_empty(), "{said:?}");
-    }
-
-    #[test]
     fn a_ppk_goes_into_the_request_only_when_the_profile_uses_one() {
         let (cfg, mut p) = profile();
-        let req =
-            |p: &Profile| build_request(&cfg, &p.psk, p.fortigate().unwrap(), ClientAuth::PskOnly);
+        let req = |p: &Profile| build_request(&cfg, &p.psk, &p.fortigate, ClientAuth::PskOnly);
         assert_eq!(req(&p).unwrap().ppk, None);
-        p.fg().ppk.secret = "quantum".into();
+        p.fortigate.ppk.secret = "quantum".into();
         assert_eq!(
             req(&p).unwrap().ppk,
             None,
             "a stored key of a PPK turned off isn't sent"
         );
-        p.fg().ppk.enabled = true;
+        p.fortigate.ppk.enabled = true;
         assert!(
             req(&p)
                 .unwrap_err()
+                .to_string()
                 .contains("identity of the post-quantum pre-shared key")
         );
-        p.fg().ppk.id = Some("office-ppk".parse().unwrap());
+        p.fortigate.ppk.id = Some("office-ppk".parse().unwrap());
         let k = req(&p).unwrap().ppk.unwrap();
         assert_eq!(
             (k.id.to_string().as_str(), k.secret.expose(), k.required),
             ("office-ppk", "quantum", true)
         );
-        p.fg().ppk.secret.clear();
+        p.fortigate.ppk.secret.clear();
         let e = req(&p).unwrap_err();
         assert!(
-            e.contains("can't connect without a post-quantum pre-shared key"),
+            e.to_string()
+                .contains("can't connect without a post-quantum pre-shared key"),
             "{e}"
         );
-        assert_eq!(
-            crate::diag::Diag::parse(&e).and_then(|d| d.fix()),
-            None,
+        assert!(
+            !matches!(e, ConnectError::Missing(_)),
             "not mistaken for the PSK"
         );
     }
 
     #[test]
-    fn backup_gateways_go_to_the_helper_each_with_its_certificate_name() {
+    fn a_missing_value_names_its_field_for_the_banners_button() {
         let (cfg, mut p) = profile();
-        let req =
-            |p: &Profile| build_request(&cfg, &p.psk, p.fortigate().unwrap(), ClientAuth::PskOnly);
-        p.fg().backup_gateways = vec![
-            "vpn2.example.com".parse().unwrap(),
-            "vpn.example.com".parse().unwrap(),
-            "192.0.2.9".parse().unwrap(),
-        ];
-        let r = req(&p).unwrap();
-        let hosts: Vec<String> = r
-            .backup_gateways
-            .iter()
-            .map(|b| b.gateway.to_string())
-            .collect();
-        assert_eq!(
-            hosts,
-            ["vpn2.example.com", "192.0.2.9"],
-            "the gateway itself isn't its own backup"
-        );
+        p.fortigate.gateway = None;
+        let e = preflight(&cfg, &p.psk, &p.fortigate).unwrap_err();
+        assert_eq!(e, ConnectError::Missing(Fix::Gateway));
         assert!(
-            r.backup_gateways.iter().all(|b| b.cert_name.is_none()),
-            "PSK: no names"
-        );
-
-        p.fg().gateway_auth.method = GatewayAuthMethod::Certificate;
-        p.fg().auth.mode = UserAuth::Eap;
-        let e = req(&p).unwrap_err();
-        assert!(
-            e.contains("the backup gateway 192.0.2.9 is an IP address"),
-            "{e}"
-        );
-        p.fg().backup_gateways.pop();
-        let mut r = req(&p).unwrap();
-        assert_eq!(
-            r.backup_gateways[0]
-                .cert_name
-                .as_ref()
-                .map(ToString::to_string)
-                .as_deref(),
-            Some("CN=vpn2.example.com")
-        );
-        // what the SSO login chose is the only gateway left, under its own name
-        r.use_only(1);
-        assert_eq!(r.gateway.to_string(), "vpn2.example.com");
-        assert!(r.backup_gateways.is_empty());
-        assert!(
-            matches!(&r.gateway_auth, GatewayAuth::Certificate { name, .. } if name.to_string() == "CN=vpn2.example.com")
-        );
-        let mut r = req(&p).unwrap();
-        r.use_only(0);
-        assert_eq!(r.gateway.to_string(), "vpn.example.com");
-        assert!(r.backup_gateways.is_empty());
-    }
-
-    #[test]
-    fn the_first_gateway_that_answers_is_picked_for_the_sso_login() {
-        let hosts: Vec<Host> = ["a.example.com", "b.example.com", "c.example.com"]
-            .iter()
-            .map(|h| h.parse().unwrap())
-            .collect();
-        let port = Port::new(10443).unwrap();
-        let cancel = AtomicBool::new(false);
-        let log = std::sync::Mutex::new(Vec::new());
-        let pick = |up: &[&str]| {
-            pick_gateway(
-                &hosts,
-                port,
-                &|g| {
-                    if up.contains(&g.to_string().as_str()) {
-                        Ok(())
-                    } else {
-                        Err("connection refused".into())
-                    }
-                },
-                &cancel,
-                &|m| log.lock().unwrap().push(m),
-            )
-        };
-        assert_eq!(pick(&["a.example.com", "b.example.com"]), Ok(0));
-        assert!(
-            log.lock().unwrap().is_empty(),
-            "the first answers: nothing to say"
-        );
-        assert_eq!(pick(&["c.example.com"]), Ok(2));
-        assert_eq!(
-            *log.lock().unwrap(),
-            [
-                "a.example.com doesn't answer on the SSO port 10443: connection refused",
-                "b.example.com doesn't answer on the SSO port 10443: connection refused",
-                "using the backup gateway c.example.com",
-            ]
-        );
-        let e = pick(&[]).unwrap_err();
-        assert!(
-            e.starts_with("error: none of the gateways answers\n"),
-            "{e}"
-        );
-        assert!(
-            e.contains("tried a.example.com, b.example.com, c.example.com on the SSO port 10443"),
-            "{e}"
-        );
-    }
-
-    #[test]
-    fn missing_value_help_names_the_fields_as_labelled() {
-        use crate::diag::{Diag, Fix};
-        let (cfg, mut p) = profile();
-        p.fg().gateway = None;
-        let e = preflight(&cfg, &p.psk, p.fortigate().unwrap()).unwrap_err();
-        assert!(e.contains("help: enter it under Connection → Remote Gateway"));
-        assert_eq!(
-            Diag::parse(&e).and_then(|d| d.fix()),
-            Some(Fix::Gateway),
-            "the banner offers to go there"
+            e.to_string()
+                .contains("help: enter it under Connection → Remote Gateway")
         );
         let (cfg, mut p) = profile();
         p.psk.clear();
-        let e = preflight(&cfg, &p.psk, p.fortigate().unwrap()).unwrap_err();
+        let e = preflight(&cfg, &p.psk, &p.fortigate).unwrap_err();
+        assert_eq!(e, ConnectError::Missing(Fix::Psk));
+        let e = e.to_string();
         assert!(
             e.contains("Ask your administrator for it")
                 && e.contains("help: enter it under Connection → Pre-shared Key"),
             "{e}"
         );
-        assert_eq!(Diag::parse(&e).and_then(|d| d.fix()), Some(Fix::Psk));
         let (cfg, mut p) = profile();
-        p.fg().sso.enabled = false;
+        p.fortigate.sso.enabled = false;
         assert_eq!(
-            Diag::parse(&preflight(&cfg, &p.psk, p.fortigate().unwrap()).unwrap_err())
-                .and_then(|d| d.fix()),
-            Some(Fix::Credentials)
+            preflight(&cfg, &p.psk, &p.fortigate).unwrap_err(),
+            ConnectError::Missing(Fix::Credentials)
         );
     }
 
@@ -942,8 +672,8 @@ mod tests {
         let r = build_request(
             &cfg,
             &p.psk,
-            p.fortigate().unwrap(),
-            client_auth(&cfg, p.fortigate().unwrap(), Some(token())).unwrap(),
+            &p.fortigate,
+            client_auth(&cfg, &p.fortigate, Some(token())).unwrap(),
         )
         .unwrap();
         assert_eq!(
@@ -977,12 +707,12 @@ mod tests {
         let cfg = Config::default();
         let mut p = cfg.profiles[0].clone();
         assert_eq!(
-            p.fg().gateway_auth.method,
+            p.fortigate.gateway_auth.method,
             GatewayAuthMethod::Certificate,
             "what a new connection starts with"
         );
-        p.fg().gateway = Some("vpn.example.com".parse().unwrap());
-        let r = build_request(&cfg, "", p.fortigate().unwrap(), ClientAuth::PskOnly).unwrap();
+        p.fortigate.gateway = Some("vpn.example.com".parse().unwrap());
+        let r = build_request(&cfg, "", &p.fortigate, ClientAuth::PskOnly).unwrap();
         assert_eq!(
             r.gateway_auth,
             GatewayAuth::Certificate {
@@ -992,16 +722,18 @@ mod tests {
             "the name follows the gateway, trust is the system's"
         );
         assert_eq!(r.psk, None, "no pre-shared key is asked for or sent");
-        p.fg().gateway_auth.cert_name = Some("C=DE, CN=fw1".parse().unwrap());
-        let r = build_request(&cfg, "", p.fortigate().unwrap(), ClientAuth::PskOnly).unwrap();
+        p.fortigate.gateway_auth.cert_name = Some("C=DE, CN=fw1".parse().unwrap());
+        let r = build_request(&cfg, "", &p.fortigate, ClientAuth::PskOnly).unwrap();
         assert!(
             matches!(r.gateway_auth, GatewayAuth::Certificate { name, .. } if name.to_string() == "C=DE, CN=fw1")
         );
 
         // an address has no name to expect
-        p.fg().gateway_auth.cert_name = None;
-        p.fg().gateway = Some("192.0.2.1".parse().unwrap());
-        let e = build_request(&cfg, "", p.fortigate().unwrap(), ClientAuth::PskOnly).unwrap_err();
+        p.fortigate.gateway_auth.cert_name = None;
+        p.fortigate.gateway = Some("192.0.2.1".parse().unwrap());
+        let e = build_request(&cfg, "", &p.fortigate, ClientAuth::PskOnly)
+            .unwrap_err()
+            .to_string();
         assert!(
             e.starts_with("error: can't connect without the name on the gateway's certificate\n"),
             "{e}"
@@ -1009,10 +741,12 @@ mod tests {
         assert_eq!(p.problems(), [config::CERT_NEEDS_NAME]);
 
         // without a sign-in the client would have nothing to prove itself with
-        p.fg().gateway = Some("vpn.example.com".parse().unwrap());
-        p.fg().sso.enabled = false;
-        p.fg().auth.mode = UserAuth::None;
-        let e = build_request(&cfg, "k", p.fortigate().unwrap(), ClientAuth::PskOnly).unwrap_err();
+        p.fortigate.gateway = Some("vpn.example.com".parse().unwrap());
+        p.fortigate.sso.enabled = false;
+        p.fortigate.auth.mode = UserAuth::None;
+        let e = build_request(&cfg, "k", &p.fortigate, ClientAuth::PskOnly)
+            .unwrap_err()
+            .to_string();
         assert!(
             e.starts_with("error: can't connect with a gateway certificate and no sign-in\n"),
             "{e}"
@@ -1024,14 +758,16 @@ mod tests {
     fn a_ca_file_pins_the_trust_to_its_certificates() {
         let cfg = Config::default();
         let mut p = cfg.profiles[0].clone();
-        p.fg().gateway = Some("vpn.example.com".parse().unwrap());
+        p.fortigate.gateway = Some("vpn.example.com".parse().unwrap());
         let file =
             std::env::temp_dir().join(format!("gatelinkvpn-ca-test-{}.pem", std::process::id()));
         let set = |p: &mut Profile| {
-            p.fg().gateway_auth.ca_file = Some(file.to_str().unwrap().parse().unwrap())
+            p.fortigate.gateway_auth.ca_file = Some(file.to_str().unwrap().parse().unwrap())
         };
         set(&mut p);
-        let e = build_request(&cfg, "", p.fortigate().unwrap(), ClientAuth::PskOnly).unwrap_err();
+        let e = build_request(&cfg, "", &p.fortigate, ClientAuth::PskOnly)
+            .unwrap_err()
+            .to_string();
         assert!(
             e.starts_with("error: the CA certificate file can't be used\n"),
             "missing file: {e}"
@@ -1041,10 +777,12 @@ mod tests {
             "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
         )
         .unwrap();
-        let e = build_request(&cfg, "", p.fortigate().unwrap(), ClientAuth::PskOnly).unwrap_err();
+        let e = build_request(&cfg, "", &p.fortigate, ClientAuth::PskOnly)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("it holds no certificate"), "{e}");
         std::fs::write(&file, TEST_CA).unwrap();
-        let r = build_request(&cfg, "", p.fortigate().unwrap(), ClientAuth::PskOnly).unwrap();
+        let r = build_request(&cfg, "", &p.fortigate, ClientAuth::PskOnly).unwrap();
         let GatewayAuth::Certificate {
             anchors: TrustAnchors::Pinned(certs),
             ..
@@ -1065,30 +803,32 @@ mod tests {
     #[test]
     fn username_login_and_psk_only() {
         let (cfg, mut p) = profile();
-        p.fg().sso.enabled = false;
+        p.fortigate.sso.enabled = false;
         assert!(
-            client_auth(&cfg, p.fortigate().unwrap(), None)
+            client_auth(&cfg, &p.fortigate, None)
                 .unwrap_err()
+                .to_string()
                 .starts_with("error: can't connect without a username and password\n")
         );
-        p.fg().auth.username = Some("jane".parse().unwrap());
+        p.fortigate.auth.username = Some("jane".parse().unwrap());
         assert!(
-            client_auth(&cfg, p.fortigate().unwrap(), None)
+            client_auth(&cfg, &p.fortigate, None)
                 .unwrap_err()
+                .to_string()
                 .starts_with("error: can't connect without a username and password\n"),
             "no password"
         );
-        p.fg().auth.password = "pw".into();
+        p.fortigate.auth.password = "pw".into();
         assert_eq!(
-            client_auth(&cfg, p.fortigate().unwrap(), None).unwrap(),
+            client_auth(&cfg, &p.fortigate, None).unwrap(),
             ClientAuth::Eap {
                 identity: EapIdentity::User("jane".parse().unwrap()),
                 secret: Secret::new("pw".into()).unwrap()
             }
         );
-        p.fg().auth.mode = UserAuth::None;
+        p.fortigate.auth.mode = UserAuth::None;
         assert_eq!(
-            client_auth(&cfg, p.fortigate().unwrap(), None).unwrap(),
+            client_auth(&cfg, &p.fortigate, None).unwrap(),
             ClientAuth::PskOnly
         );
     }
@@ -1098,54 +838,58 @@ mod tests {
         let (cfg, mut p) = profile();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/client");
         let file = |name: &str| Some(dir.join(name).to_str().unwrap().parse().unwrap());
-        p.fg().sso.enabled = false;
-        p.fg().gateway_auth.method = GatewayAuthMethod::Certificate;
-        p.fg().auth.mode = UserAuth::Certificate;
-        assert!(!p.fortigate().unwrap().has_client_cert());
+        p.fortigate.sso.enabled = false;
+        p.fortigate.gateway_auth.method = GatewayAuthMethod::Certificate;
+        p.fortigate.auth.mode = UserAuth::Certificate;
+        assert!(!p.fortigate.has_client_cert());
         assert!(
-            client_auth(&cfg, p.fortigate().unwrap(), None)
+            client_auth(&cfg, &p.fortigate, None)
                 .unwrap_err()
+                .to_string()
                 .starts_with("error: can't connect without the certificate and its private key\n"),
             "no file"
         );
-        p.fg().auth.cert_file = file("ec.pem");
-        let e = client_auth(&cfg, p.fortigate().unwrap(), None).unwrap_err();
+        p.fortigate.auth.cert_file = file("ec.pem");
+        let e = client_auth(&cfg, &p.fortigate, None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("it holds no private key"), "no key file: {e}");
-        p.fg().auth.key_file = file("ec.key");
+        p.fortigate.auth.key_file = file("ec.key");
         assert_eq!(p.problems(), [] as [&str; 0]);
         assert_eq!(p.sign_in(), "certificate");
-        assert!(!p.fortigate().unwrap().needs_psk());
-        let auth = client_auth(&cfg, p.fortigate().unwrap(), None).unwrap();
+        assert!(!p.fortigate.needs_psk());
+        let auth = client_auth(&cfg, &p.fortigate, None).unwrap();
         assert!(matches!(auth, ClientAuth::Certificate { .. }), "{auth:?}");
-        let r = build_request(&cfg, "", p.fortigate().unwrap(), auth).unwrap();
+        let r = build_request(&cfg, "", &p.fortigate, auth).unwrap();
         assert_eq!((r.check(), r.psk), (Ok(()), None));
         // FortiOS has one authmethod for both sides
-        p.fg().gateway_auth.method = GatewayAuthMethod::Psk;
+        p.fortigate.gateway_auth.method = GatewayAuthMethod::Psk;
         assert_eq!(p.problems(), [config::CLIENT_CERT_NEEDS_GATEWAY_CERT]);
-        let e = build_request(&cfg, "k", p.fortigate().unwrap(), ClientAuth::PskOnly).unwrap_err();
+        let e = build_request(&cfg, "k", &p.fortigate, ClientAuth::PskOnly)
+            .unwrap_err()
+            .to_string();
         assert!(
             e.starts_with("error: can't sign in with a certificate to a gateway that uses the pre-shared key\n"),
             "{e}"
         );
         // with SSO on, the certificate settings don't count
-        p.fg().sso.enabled = true;
+        p.fortigate.sso.enabled = true;
         assert_eq!(p.problems(), [] as [&str; 0]);
         // one file with both, under the passphrase the keychain keeps
-        p.fg().sso.enabled = false;
-        p.fg().gateway_auth.method = GatewayAuthMethod::Certificate;
-        p.fg().auth.cert_file = file("rsa-legacy.p12");
-        p.fg().auth.key_file = None;
-        assert!(client_auth(&cfg, p.fortigate().unwrap(), None).is_err());
-        p.fg().auth.cert_passphrase = "test".into();
-        let ClientAuth::Certificate { cert, .. } =
-            client_auth(&cfg, p.fortigate().unwrap(), None).unwrap()
+        p.fortigate.sso.enabled = false;
+        p.fortigate.gateway_auth.method = GatewayAuthMethod::Certificate;
+        p.fortigate.auth.cert_file = file("rsa-legacy.p12");
+        p.fortigate.auth.key_file = None;
+        assert!(client_auth(&cfg, &p.fortigate, None).is_err());
+        p.fortigate.auth.cert_passphrase = "test".into();
+        let ClientAuth::Certificate { cert, .. } = client_auth(&cfg, &p.fortigate, None).unwrap()
         else {
             panic!("a certificate sign-in")
         };
         let (_, c) = x509_parser::parse_x509_certificate(cert.as_der()).unwrap();
         assert_eq!(c.subject().to_string(), "CN=rsa test");
-        p.fg().auth.cert_passphrase = "wrong".into();
-        assert!(client_auth(&cfg, p.fortigate().unwrap(), None).is_err());
+        p.fortigate.auth.cert_passphrase = "wrong".into();
+        assert!(client_auth(&cfg, &p.fortigate, None).is_err());
     }
 
     #[test]
@@ -1154,7 +898,9 @@ mod tests {
         let bad = |f: &dyn Fn(&mut Profile)| {
             let mut q = p.clone();
             f(&mut q);
-            build_request(&cfg, &q.psk, q.fortigate().unwrap(), ClientAuth::PskOnly).unwrap_err()
+            build_request(&cfg, &q.psk, &q.fortigate, ClientAuth::PskOnly)
+                .unwrap_err()
+                .to_string()
         };
         // like the app's other errors: a headline, then what's wrong and what to do (see `diag`)
         let refused = |e: String, headline: &str| {
@@ -1164,7 +910,7 @@ mod tests {
             )
         };
         refused(
-            bad(&|q| q.fg().gateway = None),
+            bad(&|q| q.fortigate.gateway = None),
             "can't connect without a remote gateway",
         );
         refused(
@@ -1172,20 +918,20 @@ mod tests {
             "can't connect without a pre-shared key",
         );
         refused(
-            bad(&|q| q.fg().ike.proposals.clear()),
+            bad(&|q| q.fortigate.ike.proposals.clear()),
             "can't connect without a Phase 1 proposal",
         );
         refused(
-            bad(&|q| q.fg().ike.dh_groups.clear()),
+            bad(&|q| q.fortigate.ike.dh_groups.clear()),
             "can't connect without a DH group",
         );
         refused(
-            bad(&|q| q.fg().esp.proposals.clear()),
+            bad(&|q| q.fortigate.esp.proposals.clear()),
             "can't connect without a Phase 2 proposal",
         );
         let e = bad(&|q| {
-            q.fg().network.route_mode = RouteMode::Custom;
-            q.fg().network.custom_routes.clear();
+            q.fortigate.network.route_mode = RouteMode::Custom;
+            q.fortigate.network.custom_routes.clear();
         });
         refused(e, "can't connect without a network to route");
     }
@@ -1193,18 +939,20 @@ mod tests {
     #[test]
     fn preflight_refuses_what_would_fail_after_the_sso_login() {
         let (cfg, mut p) = profile();
-        assert_eq!(preflight(&cfg, &p.psk, p.fortigate().unwrap()), Ok(()));
+        assert!(preflight(&cfg, &p.psk, &p.fortigate).is_ok());
         p.psk.clear();
         assert!(
-            preflight(&cfg, &p.psk, p.fortigate().unwrap())
+            preflight(&cfg, &p.psk, &p.fortigate)
                 .unwrap_err()
+                .to_string()
                 .starts_with("error: can't connect without a pre-shared key\n")
         );
         let (cfg, mut p) = profile();
-        p.fg().sso.enabled = false;
+        p.fortigate.sso.enabled = false;
         assert!(
-            preflight(&cfg, &p.psk, p.fortigate().unwrap())
+            preflight(&cfg, &p.psk, &p.fortigate)
                 .unwrap_err()
+                .to_string()
                 .starts_with("error: can't connect without a username and password\n")
         );
     }
@@ -1212,17 +960,17 @@ mod tests {
     #[test]
     fn routes_follow_the_routing_choice() {
         let (cfg, mut p) = profile();
-        p.fg().network.route_mode = RouteMode::Full;
+        p.fortigate.network.route_mode = RouteMode::Full;
         assert_eq!(
-            build_request(&cfg, &p.psk, p.fortigate().unwrap(), ClientAuth::PskOnly)
+            build_request(&cfg, &p.psk, &p.fortigate, ClientAuth::PskOnly)
                 .unwrap()
                 .routes,
             Routes::Full
         );
-        p.fg().network.route_mode = RouteMode::Custom;
-        p.fg().network.custom_routes = vec!["10.0.0.0/8".parse().unwrap()];
+        p.fortigate.network.route_mode = RouteMode::Custom;
+        p.fortigate.network.custom_routes = vec!["10.0.0.0/8".parse().unwrap()];
         assert_eq!(
-            build_request(&cfg, &p.psk, p.fortigate().unwrap(), ClientAuth::PskOnly)
+            build_request(&cfg, &p.psk, &p.fortigate, ClientAuth::PskOnly)
                 .unwrap()
                 .routes,
             Routes::Custom {
@@ -1231,10 +979,10 @@ mod tests {
             }
         );
         // IPv6 networks alone are a list too
-        p.fg().network.custom_routes.clear();
-        p.fg().network.custom_routes6 = vec!["fd00:10::/64".parse().unwrap()];
+        p.fortigate.network.custom_routes.clear();
+        p.fortigate.network.custom_routes6 = vec!["fd00:10::/64".parse().unwrap()];
         assert_eq!(
-            build_request(&cfg, &p.psk, p.fortigate().unwrap(), ClientAuth::PskOnly)
+            build_request(&cfg, &p.psk, &p.fortigate, ClientAuth::PskOnly)
                 .unwrap()
                 .routes,
             Routes::Custom {

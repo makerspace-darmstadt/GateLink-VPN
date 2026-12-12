@@ -41,6 +41,31 @@ impl Answer {
     }
 }
 
+/// Why a request got no answer.
+#[derive(Debug, thiserror::Error)]
+pub enum PostError {
+    /// the server's certificate was refused
+    #[error("invalid server certificate: {0}")]
+    Certificate(rustls::CertificateError),
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<ureq::Error> for PostError {
+    fn from(e: ureq::Error) -> Self {
+        // rustls' error comes as it is, or inside the I/O error of the read that met it
+        let tls = match &e {
+            ureq::Error::Rustls(e) => Some(e),
+            ureq::Error::Io(e) => e.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()),
+            _ => None,
+        };
+        match tls {
+            Some(rustls::Error::InvalidCertificate(why)) => PostError::Certificate(why.clone()),
+            _ => PostError::Other(e.to_string()),
+        }
+    }
+}
+
 /// The client for one request: no redirects followed, no proxy from the environment, every status an answer.
 /// `verify`: check the server's certificate against the system's CA store; without it any certificate is accepted
 /// (FortiClient's default on the SAML port). `https_only` is off only in tests, which have no TLS server.
@@ -91,7 +116,7 @@ fn post(
     url: &str,
     headers: &[(&str, &str)],
     body: &[u8],
-) -> Result<Answer, String> {
+) -> Result<Answer, PostError> {
     let mut req = agent.post(url);
     for (k, v) in headers {
         req = req.header(*k, *v);
@@ -101,8 +126,7 @@ fn post(
     // after the head
     let answer = req
         .header_raw("Content-Length", body.len().to_string().as_bytes())
-        .send(body)
-        .map_err(|e| e.to_string())?;
+        .send(body)?;
     Ok(Answer {
         status: answer.status().as_u16(),
         headers: answer
@@ -121,8 +145,9 @@ pub fn https_post(
     headers: &[(&str, &str)],
     body: &[u8],
     verify: bool,
-) -> Result<Answer, String> {
-    post(&agent(verify, true)?, &url(host, port, path), headers, body)
+) -> Result<Answer, PostError> {
+    let agent = agent(verify, true).map_err(PostError::Other)?;
+    post(&agent, &url(host, port, path), headers, body)
 }
 
 /// The system's trusted CA certificates, DER.
@@ -134,15 +159,20 @@ pub fn system_anchors() -> Result<Vec<Vec<u8>>, String> {
     Ok(certs.into_iter().map(|c| c.as_ref().to_vec()).collect())
 }
 
-/// Extract certificates from DER, PEM or a PKCS#7 bundle (.p7c) by scanning for embedded X.509 SEQUENCE structures.
+/// `data` without the byte order mark some editors put in front of a text file.
+pub fn without_bom(data: &[u8]) -> &[u8] {
+    data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data)
+}
+
+/// The certificates in a PEM file, whatever text stands before and between them; else those in DER or a PKCS#7
+/// bundle (.p7c), found by scanning for embedded X.509 SEQUENCE structures.
 pub fn certs_from_blob(data: &[u8]) -> Vec<CertificateDer<'static>> {
-    if data.starts_with(b"-----BEGIN") {
-        let text = String::from_utf8_lossy(data);
-        return x509_parser::pem::Pem::iter_from_buffer(text.as_bytes())
-            .filter_map(Result::ok)
-            .filter(|p| p.label == "CERTIFICATE")
-            .map(|p| CertificateDer::from(p.contents))
-            .collect();
+    use rustls::pki_types::pem::PemObject;
+    let pem: Vec<_> = CertificateDer::pem_slice_iter(without_bom(data))
+        .filter_map(Result::ok)
+        .collect();
+    if !pem.is_empty() {
+        return pem;
     }
     let mut out = Vec::new();
     let mut i = 0;
@@ -293,8 +323,43 @@ mod tests {
             &[],
             b"",
         )
-        .unwrap_err();
+        .unwrap_err()
+        .to_string();
         assert!(e.contains("https only"), "{e}");
+    }
+
+    #[test]
+    fn a_refused_certificate_is_told_apart_from_other_failures() {
+        use rustls::CertificateError::UnknownIssuer;
+        let tls = || rustls::Error::InvalidCertificate(UnknownIssuer);
+        let wrapped = std::io::Error::new(std::io::ErrorKind::InvalidData, tls());
+        for e in [ureq::Error::Rustls(tls()), ureq::Error::Io(wrapped)] {
+            let e = PostError::from(e);
+            assert!(matches!(e, PostError::Certificate(UnknownIssuer)), "{e:?}");
+        }
+        let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+        let e = PostError::from(ureq::Error::Io(refused));
+        assert!(matches!(e, PostError::Other(_)), "{e:?}");
+    }
+
+    #[test]
+    fn certificates_are_found_in_pem_with_text_around_them() {
+        let pem = include_str!("../testdata/isrg-root-x2.pem");
+        let found = |text: String| certs_from_blob(text.as_bytes()).len();
+        assert_eq!(found(pem.to_owned()), 1);
+        // curl's cacert.pem starts with comments, `openssl pkcs12 -nodes` with the bag's attributes
+        assert_eq!(
+            found(format!("##\n## Bundle of CA Root Certificates\n\n{pem}")),
+            1
+        );
+        let bag = "Bag Attributes\n    localKeyID: 01 02\nsubject=CN = x\n";
+        assert_eq!(found(format!("{bag}{pem}{bag}{pem}")), 2);
+        assert_eq!(found(format!("\u{feff}{pem}")), 1, "a byte order mark");
+        assert_eq!(found(format!("\n\n{pem}")), 1);
+        assert_eq!(found("no certificate here".into()), 0);
+        // and DER, as before
+        let der = certs_from_blob(pem.as_bytes()).remove(0);
+        assert_eq!(certs_from_blob(&der), std::slice::from_ref(&der));
     }
 
     #[test]

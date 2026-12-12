@@ -2,7 +2,7 @@
 //! PSK and password storage in the desktop keyring (freedesktop Secret Service).
 //! The settings files never hold secrets; without a Secret Service they only live in memory.
 
-use crate::config::{Config, Profile, Vpn};
+use crate::config::{Config, Profile};
 use crate::diag;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,31 +95,28 @@ impl std::fmt::Debug for Op {
 
 /// The secret as it belongs in the keyring: the password only when `save_password`.
 fn stored(p: &Profile, kind: Kind) -> &str {
-    match (kind, &p.vpn) {
-        (Kind::Psk, _) => &p.psk,
-        (Kind::Password, Vpn::FortiGate(f)) if f.auth.save_password => &f.auth.password,
-        (Kind::Password, Vpn::FortiGate(_)) => "",
-        (Kind::Ppk, Vpn::FortiGate(f)) => &f.ppk.secret,
-        (Kind::CertPassphrase, Vpn::FortiGate(f)) => &f.auth.cert_passphrase,
+    match kind {
+        Kind::Password if !p.fortigate.auth.save_password => "",
+        _ => field_ref(p, kind),
     }
 }
 
-/// The profile's field for `kind`; None: its type has no such secret.
-fn field_ref(p: &Profile, kind: Kind) -> Option<&String> {
-    match (kind, &p.vpn) {
-        (Kind::Psk, _) => Some(&p.psk),
-        (Kind::Password, Vpn::FortiGate(f)) => Some(&f.auth.password),
-        (Kind::Ppk, Vpn::FortiGate(f)) => Some(&f.ppk.secret),
-        (Kind::CertPassphrase, Vpn::FortiGate(f)) => Some(&f.auth.cert_passphrase),
+/// The profile's field for `kind`.
+fn field_ref(p: &Profile, kind: Kind) -> &String {
+    match kind {
+        Kind::Psk => &p.psk,
+        Kind::Password => &p.fortigate.auth.password,
+        Kind::Ppk => &p.fortigate.ppk.secret,
+        Kind::CertPassphrase => &p.fortigate.auth.cert_passphrase,
     }
 }
 
-fn field(p: &mut Profile, kind: Kind) -> Option<&mut String> {
-    match (kind, &mut p.vpn) {
-        (Kind::Psk, _) => Some(&mut p.psk),
-        (Kind::Password, Vpn::FortiGate(f)) => Some(&mut f.auth.password),
-        (Kind::Ppk, Vpn::FortiGate(f)) => Some(&mut f.ppk.secret),
-        (Kind::CertPassphrase, Vpn::FortiGate(f)) => Some(&mut f.auth.cert_passphrase),
+fn field(p: &mut Profile, kind: Kind) -> &mut String {
+    match kind {
+        Kind::Psk => &mut p.psk,
+        Kind::Password => &mut p.fortigate.auth.password,
+        Kind::Ppk => &mut p.fortigate.ppk.secret,
+        Kind::CertPassphrase => &mut p.fortigate.auth.cert_passphrase,
     }
 }
 
@@ -198,13 +195,9 @@ pub fn apply(
                             if let Some(n) = next.profiles.iter_mut().find(|n| &n.id == profile_id)
                             {
                                 n.name = o.name.clone(); // a failed relabel is retried too
-                                if let (Some(nf), Some(of)) = (field(n, *kind), field_ref(o, *kind))
-                                {
-                                    *nf = of.clone();
-                                }
-                                let (Vpn::FortiGate(nf), Vpn::FortiGate(of)) = (&mut n.vpn, &o.vpn);
+                                *field(n, *kind) = field_ref(o, *kind).clone();
                                 if *kind == Kind::Password {
-                                    nf.auth.save_password = of.auth.save_password;
+                                    n.fortigate.auth.save_password = o.fortigate.auth.save_password;
                                 }
                             }
                         }
@@ -242,18 +235,14 @@ pub fn fill(store: &dyn SecretStore, cfg: &mut Config) -> Vec<String> {
 /// `fill` for a single profile.
 pub fn fill_profile(store: &dyn SecretStore, p: &mut Profile) -> Vec<String> {
     let mut errors = Vec::new();
-    let kinds: &[Kind] = if p.fortigate().is_some_and(|f| f.auth.save_password) {
+    let kinds: &[Kind] = if p.fortigate.auth.save_password {
         &[Kind::Psk, Kind::Ppk, Kind::CertPassphrase, Kind::Password]
     } else {
         &[Kind::Psk, Kind::Ppk, Kind::CertPassphrase]
     };
     for &kind in kinds {
         match store.get(&p.id, kind) {
-            Ok(Some(s)) => {
-                if let Some(f) = field(p, kind) {
-                    *f = s;
-                }
-            }
+            Ok(Some(s)) => *field(p, kind) = s,
             Ok(None) => {}
             Err(e) => errors.push(diag(
                 "error",
@@ -457,13 +446,13 @@ mod tests {
     fn password_only_stored_when_saved() {
         let saved = cfg_with("Office");
         let mut cfg = saved.clone();
-        cfg.profiles[0].fg().auth.password = "pw".into();
+        cfg.profiles[0].fortigate.auth.password = "pw".into();
         assert_eq!(
             plan(&saved, &cfg),
             vec![],
             "save_password off: nothing to store"
         );
-        cfg.profiles[0].fg().auth.save_password = true;
+        cfg.profiles[0].fortigate.auth.save_password = true;
         assert_eq!(
             plan(&saved, &cfg),
             vec![set_op(&cfg.profiles[0], Kind::Password, "pw")]
@@ -474,7 +463,7 @@ mod tests {
     fn the_ppk_is_stored_and_read_back() {
         let saved = cfg_with("Office");
         let mut cfg = saved.clone();
-        cfg.profiles[0].fg().ppk.secret = "quantum".into();
+        cfg.profiles[0].fortigate.ppk.secret = "quantum".into();
         assert_eq!(
             plan(&saved, &cfg),
             vec![set_op(&cfg.profiles[0], Kind::Ppk, "quantum")]
@@ -485,10 +474,10 @@ mod tests {
     #[test]
     fn untick_save_password_deletes() {
         let mut saved = cfg_with("Office");
-        saved.profiles[0].fg().auth.password = "pw".into();
-        saved.profiles[0].fg().auth.save_password = true;
+        saved.profiles[0].fortigate.auth.password = "pw".into();
+        saved.profiles[0].fortigate.auth.save_password = true;
         let mut cfg = saved.clone();
-        cfg.profiles[0].fg().auth.save_password = false;
+        cfg.profiles[0].fortigate.auth.save_password = false;
         assert_eq!(
             plan(&saved, &cfg),
             vec![set_op(&cfg.profiles[0], Kind::Password, "")]
@@ -542,7 +531,7 @@ mod tests {
         let store = MemoryStore::default();
         let mut cfg = cfg_with("Office");
         cfg.profiles.push(Profile::default());
-        cfg.profiles[1].fg().auth.save_password = true;
+        cfg.profiles[1].fortigate.auth.save_password = true;
         for p in &cfg.profiles {
             store.set(&p.id, Kind::Psk, "l", "k").unwrap();
             store.set(&p.id, Kind::Password, "l", "pw").unwrap();
@@ -551,14 +540,14 @@ mod tests {
         assert_eq!(
             (
                 cfg.profiles[0].psk.as_str(),
-                cfg.profiles[0].fortigate().unwrap().auth.password.as_str()
+                cfg.profiles[0].fortigate.auth.password.as_str()
             ),
             ("k", "")
         );
         assert_eq!(
             (
                 cfg.profiles[1].psk.as_str(),
-                cfg.profiles[1].fortigate().unwrap().auth.password.as_str()
+                cfg.profiles[1].fortigate.auth.password.as_str()
             ),
             ("k", "pw")
         );
@@ -783,12 +772,11 @@ mod tests {
         let saved = cfg_with("Office");
         let mut cfg = saved.clone();
         cfg.profiles[0].psk = "k".into();
-        cfg.profiles[0].fg().auth.password = "pw".into();
-        cfg.profiles[0].fg().auth.save_password = true;
+        cfg.profiles[0].fortigate.auth.password = "pw".into();
+        cfg.profiles[0].fortigate.auth.save_password = true;
         let (next, _) = apply(&store, &plan(&saved, &cfg), &saved, &cfg);
         assert_eq!(
-            next.profiles[0].fortigate().unwrap().auth.password,
-            "pw",
+            next.profiles[0].fortigate.auth.password, "pw",
             "password write succeeded, so it counts as saved"
         );
         assert_eq!(
@@ -805,10 +793,10 @@ mod tests {
             ..Default::default()
         };
         let mut saved = cfg_with("Office");
-        saved.profiles[0].fg().auth.password = "pw".into();
-        saved.profiles[0].fg().auth.save_password = true;
+        saved.profiles[0].fortigate.auth.password = "pw".into();
+        saved.profiles[0].fortigate.auth.save_password = true;
         let mut cfg = saved.clone();
-        cfg.profiles[0].fg().auth.save_password = false;
+        cfg.profiles[0].fortigate.auth.save_password = false;
         let (next, _) = apply(&store, &plan(&saved, &cfg), &saved, &cfg);
         assert!(!next.settings_eq(&cfg), "still unsaved");
         assert_eq!(

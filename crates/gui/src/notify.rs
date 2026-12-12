@@ -58,9 +58,8 @@ impl Notifier {
                 self.connected.store(true, Ordering::SeqCst);
                 Some(("Connected".to_owned(), self.name.clone()))
             }
-            Event::Error(message) | Event::Backend(BackendEvent::Error { message }) => {
-                failure(message)
-            }
+            Event::Error(e) => failure(&e.to_string()),
+            Event::Backend(BackendEvent::Error { message }) => failure(message),
             Event::Finished => {
                 let was_up = self.connected.swap(false, Ordering::SeqCst);
                 (was_up && !self.failed.load(Ordering::SeqCst))
@@ -134,14 +133,14 @@ mod tests {
         let n = n();
         let e = "error: the gateway didn't answer\n  note: n\n  help: h";
         assert_eq!(
-            n.notice(&Event::Error(e.into())),
+            n.notice(&Event::Error(e.to_owned().into())),
             Some((
                 "Couldn't connect".into(),
                 "Office: The gateway didn't answer.".into()
             ))
         );
         assert_eq!(
-            n.notice(&Event::Error("more".into())),
+            n.notice(&Event::Error("more".to_owned().into())),
             None,
             "one is enough"
         );

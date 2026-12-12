@@ -36,7 +36,6 @@ pub const ROUTES_NEED_IPV6: &str =
     "The IPv6 networks are not routed while IPv6 is turned off below.";
 pub const CERT_NEEDS_USER: &str = "A gateway that proves itself with a certificate needs a sign-in: turn on Single Sign On or username and password, or switch the gateway to a pre-shared key.";
 pub const TCP_PORT_500: &str = "The TCP port can't be 500: that port is for IKE over UDP.";
-pub const TOO_MANY_BACKUPS: &str = "At most 4 backup gateways.";
 pub const PPK_NEEDS_ID: &str =
     "The post-quantum pre-shared key needs its identity: the gateway finds the key by it.";
 pub const CERT_NEEDS_NAME: &str = "A gateway is an IP address, but a certificate names a host: enter the gateway's name instead, or use a pre-shared key.";
@@ -183,87 +182,21 @@ pub struct Profile {
     /// keyring.rs)
     #[serde(skip)]
     pub psk: String,
-    /// the connection's type and its settings
+    /// what it connects to, and how
     #[serde(flatten)]
-    pub vpn: Vpn,
+    pub fortigate: FortiGate,
 }
 
-/// What a connection connects to, and over what. Each type brings its own settings, editor and connect path; the
-/// sign-in method is a setting within the type. This client has one type; the `type` key in a profile file stays, so
-/// a file written for another type is refused instead of read as a FortiGate connection.
-/// In `Kind::ALL` order: the New Connection dialog indexes by it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// FortiGate, IPsec IKEv2 on strongSwan
-    FortiGateIkev2,
-}
+/// The `type` a profile file may name. Save writes none; a file that names another type is refused instead of
+/// read as a FortiGate connection.
+const TYPE: &str = "fortigate-ikev2";
 
-impl Kind {
-    /// In the order the New Connection dialog lists them.
-    pub const ALL: [Kind; 1] = [Kind::FortiGateIkev2];
-
-    /// The `type` key in a profile file.
-    fn id(self) -> &'static str {
-        match self {
-            Kind::FortiGateIkev2 => "fortigate-ikev2",
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::FortiGateIkev2 => "FortiGate",
-        }
-    }
-
-    /// The protocol and how you sign in, under the name in the New Connection dialog.
-    pub fn summary(self) -> &'static str {
-        match self {
-            Kind::FortiGateIkev2 => "IPsec IKEv2 · SSO, password or PSK",
-        }
-    }
-}
-
-/// A connection's type-specific settings (see `Kind`). In a profile file a `type` key may name the type; Save writes
-/// none (see `parse_profile`).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Vpn {
-    FortiGate(FortiGate),
-}
-
-impl Vpn {
-    pub fn kind(&self) -> Kind {
-        match self {
-            Vpn::FortiGate(_) => Kind::FortiGateIkev2,
-        }
-    }
-}
-
-impl Default for Vpn {
-    fn default() -> Self {
-        Vpn::FortiGate(FortiGate::default())
-    }
-}
-
-impl Serialize for Vpn {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Vpn::FortiGate(f) => f.serialize(s),
-        }
-    }
-}
-
-/// A FortiGate connection's settings (`Kind::FortiGateIkev2`), in FortiClient's sections.
+/// A connection's settings, in FortiClient's sections.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
 pub struct FortiGate {
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "empty_as_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub gateway: Option<Host>,
-    /// tried in this order when the gateway before doesn't answer; they share every other setting
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub backup_gateways: Vec<Host>,
     /// how the gateway proves who it is
     pub gateway_auth: GatewayAuth,
     /// Single Sign On
@@ -286,10 +219,7 @@ pub struct FortiGate {
 pub struct Ppk {
     pub enabled: bool,
     /// which key the gateway should use (`ppk-identity`)
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "empty_as_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<PpkId>,
     /// refuse a gateway that doesn't use the key (`ppk require`); off: also connect without it (`ppk allow`)
     pub required: bool,
@@ -314,16 +244,10 @@ impl Default for Ppk {
 pub struct GatewayAuth {
     pub method: GatewayAuthMethod,
     /// the subject of the gateway's certificate; None: `CN=<gateway>`
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "empty_as_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cert_name: Option<CertName>,
     /// a file with the CA certificates to trust (PEM); None: the system's trust store
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "empty_as_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ca_file: Option<FilePath>,
 }
 
@@ -351,10 +275,7 @@ pub struct Sso {
 #[serde(default)]
 pub struct Auth {
     pub mode: UserAuth,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "empty_as_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub username: Option<Username>,
     /// stored in the Secret Service only if `save_password`, never in the profile file
     #[serde(skip)]
@@ -362,16 +283,10 @@ pub struct Auth {
     pub save_password: bool,
     /// the certificate to sign in with, with `UserAuth::Certificate`: PEM or DER, or a .p12/.pfx file with its key.
     /// The file stays where it is and is read at every connect
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "empty_as_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cert_file: Option<FilePath>,
     /// its private key (PEM or DER), when the certificate's file doesn't hold it: read at every connect too
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "empty_as_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub key_file: Option<FilePath>,
     /// the passphrase of the certificate's file or of the key, if it has one. Kept in the system's keychain, never
     /// in the profile file
@@ -390,10 +305,7 @@ pub struct Ike {
     pub dh_groups: Vec<DhGroup>,
     /// post-quantum key exchanges offered in addition to the DH group, strongest first; none: classical only
     pub kems: Vec<Kem>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "empty_as_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub local_id: Option<LocalId>,
     pub natt_keepalive: Keepalive,
 }
@@ -407,7 +319,7 @@ pub struct Esp {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(from = "NetworkFile")]
+#[serde(default)]
 pub struct Network {
     pub route_mode: RouteMode,
     pub custom_routes: Vec<Ipv4Net>,
@@ -463,107 +375,6 @@ impl Network {
     }
 }
 
-/// `[network]` as it is read: what `Network` holds, and the keys of files written before `dns_mode` existed.
-#[derive(Deserialize)]
-#[serde(default)]
-struct NetworkFile {
-    route_mode: RouteMode,
-    #[serde(deserialize_with = "routes_compat")]
-    custom_routes: Vec<Ipv4Net>,
-    custom_routes6: Vec<Ipv6Net>,
-    block_ipv6: bool,
-    ipv6: bool,
-    dns_mode: Option<DnsMode>,
-    custom_dns_servers: Vec<IpAddr>,
-    custom_dns_domains: Vec<DnsName>,
-    /// before `dns_mode`: false is `DnsMode::Off`
-    set_dns: Option<bool>,
-    /// before `dns_mode`: domains used on top of the FortiGate's, now `DnsMode::Custom` with them
-    dns_domains: Vec<DnsName>,
-    ifname: IfName,
-    mtu: Mtu,
-}
-
-impl Default for NetworkFile {
-    fn default() -> Self {
-        let d = Network::default();
-        Self {
-            route_mode: d.route_mode,
-            custom_routes: d.custom_routes,
-            custom_routes6: d.custom_routes6,
-            block_ipv6: d.block_ipv6,
-            ipv6: d.ipv6,
-            dns_mode: None,
-            custom_dns_servers: Vec::new(),
-            custom_dns_domains: Vec::new(),
-            set_dns: None,
-            dns_domains: Vec::new(),
-            ifname: d.ifname,
-            mtu: d.mtu,
-        }
-    }
-}
-
-impl From<NetworkFile> for Network {
-    fn from(f: NetworkFile) -> Self {
-        let old_domains = !f.dns_domains.is_empty();
-        let dns_mode = f.dns_mode.unwrap_or(match f.set_dns {
-            Some(false) => DnsMode::Off,
-            _ if old_domains => DnsMode::Custom,
-            _ => DnsMode::Gateway,
-        });
-        Network {
-            route_mode: f.route_mode,
-            custom_routes: f.custom_routes,
-            custom_routes6: f.custom_routes6,
-            block_ipv6: f.block_ipv6,
-            ipv6: f.ipv6,
-            dns_mode,
-            dns_servers: f.custom_dns_servers,
-            dns_domains: if f.custom_dns_domains.is_empty() {
-                f.dns_domains
-            } else {
-                f.custom_dns_domains
-            },
-            ifname: f.ifname,
-            mtu: f.mtu,
-        }
-    }
-}
-
-/// `custom_routes` is an array of networks. Files written before that hold one string separated by commas or
-/// spaces; those are still read (and written back as an array by the next Save).
-fn routes_compat<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Ipv4Net>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Raw {
-        List(Vec<String>),
-        Text(String),
-    }
-    let routes = match Raw::deserialize(d)? {
-        Raw::List(v) => v
-            .iter()
-            .map(|s| s.parse())
-            .collect::<Result<Vec<_>, String>>(),
-        Raw::Text(s) => Ipv4Net::parse_list(&s),
-    };
-    routes.map_err(serde::de::Error::custom)
-}
-
-/// An optional text setting. Older versions wrote a cleared field as `""`: an empty (or blank) string is not set.
-fn empty_as_none<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: TryFrom<String, Error = String>,
-{
-    match Option::<String>::deserialize(d)? {
-        Some(s) if !s.trim().is_empty() => {
-            T::try_from(s).map(Some).map_err(serde::de::Error::custom)
-        }
-        _ => Ok(None),
-    }
-}
-
 /// FortiClient's defaults: AES128-SHA1 and AES256-SHA256.
 /// New connections start on the quantum-safe preset.
 fn default_proposals() -> Vec<Proposal> {
@@ -571,8 +382,15 @@ fn default_proposals() -> Vec<Proposal> {
 }
 
 impl Default for Profile {
+    /// A new connection, under the default name.
     fn default() -> Self {
-        Self::new(Vpn::default())
+        Self {
+            id: new_uid(),
+            name: ProfileName::default(),
+            description: Description::default(),
+            psk: String::new(),
+            fortigate: FortiGate::default(),
+        }
     }
 }
 
@@ -644,17 +462,6 @@ impl Default for Network {
 }
 
 impl Profile {
-    /// A new connection with these settings, under the default name.
-    pub fn new(vpn: Vpn) -> Self {
-        Self {
-            id: new_uid(),
-            name: ProfileName::default(),
-            description: Description::default(),
-            psk: String::new(),
-            vpn,
-        }
-    }
-
     /// Whether nothing was entered yet: the connection every start without a saved one begins with.
     pub fn is_blank(&self) -> bool {
         *self
@@ -664,38 +471,21 @@ impl Profile {
             }
     }
 
-    /// The FortiGate settings, if it's a FortiGate connection.
-    pub fn fortigate(&self) -> Option<&FortiGate> {
-        match &self.vpn {
-            Vpn::FortiGate(f) => Some(f),
-        }
-    }
-
-    /// Tests set FortiGate settings a lot.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn fg(&mut self) -> &mut FortiGate {
-        match &mut self.vpn {
-            Vpn::FortiGate(f) => f,
-        }
-    }
-
     /// The gateway for messages and the connection list, empty if it has none yet.
     pub fn gateway_text(&self) -> String {
-        match &self.vpn {
-            Vpn::FortiGate(f) => f
-                .gateway
-                .as_ref()
-                .map_or_else(String::new, ToString::to_string),
-        }
+        self.fortigate
+            .gateway
+            .as_ref()
+            .map_or_else(String::new, ToString::to_string)
     }
 
     /// How it signs in, for the status card.
     pub fn sign_in(&self) -> &'static str {
-        match &self.vpn {
-            Vpn::FortiGate(f) if f.sso.enabled => "SSO",
-            Vpn::FortiGate(f) if f.auth.mode == UserAuth::Eap => "username and password",
-            Vpn::FortiGate(f) if f.auth.mode == UserAuth::Certificate => "certificate",
-            Vpn::FortiGate(_) => "pre-shared key only",
+        match self.fortigate.auth.mode {
+            _ if self.fortigate.sso.enabled => "SSO",
+            UserAuth::Eap => "username and password",
+            UserAuth::Certificate => "certificate",
+            UserAuth::None => "pre-shared key only",
         }
     }
 
@@ -710,9 +500,7 @@ impl Profile {
 
     /// What must be fixed before this profile can be saved or used, beyond what its field types already guarantee.
     pub fn problems(&self) -> Vec<&'static str> {
-        self.fortigate()
-            .map(FortiGate::problems)
-            .unwrap_or_default()
+        self.fortigate.problems()
     }
 }
 
@@ -738,29 +526,13 @@ impl FortiGate {
 
     /// The name the gateway's certificate must carry: the one entered, or `CN=<gateway>` for a host name.
     pub fn cert_name(&self) -> Option<CertName> {
-        self.gateway.as_ref().and_then(|g| self.cert_name_for(g))
-    }
-
-    /// `cert_name` for `gateway`, the profile's gateway or one of its backups.
-    pub fn cert_name_for(&self, gateway: &Host) -> Option<CertName> {
-        self.gateway_auth.cert_name.clone().or(match gateway {
-            Host::Name(n) => Some(CertName::for_host(n)),
-            Host::Ip(_) => None,
-        })
-    }
-
-    /// The gateway and its backups, in the order they are tried, each once. Empty without a gateway.
-    pub fn gateways(&self) -> Vec<Host> {
-        let mut all: Vec<Host> = Vec::new();
-        for g in self.gateway.iter().chain(&self.backup_gateways) {
-            if !all.contains(g) {
-                all.push(g.clone());
-            }
-        }
-        if self.gateway.is_none() {
-            all.clear();
-        }
-        all
+        self.gateway_auth
+            .cert_name
+            .clone()
+            .or(match self.gateway.as_ref()? {
+                Host::Name(n) => Some(CertName::for_host(n)),
+                Host::Ip(_) => None,
+            })
     }
 
     fn problems(&self) -> Vec<&'static str> {
@@ -783,9 +555,6 @@ impl FortiGate {
         if self.ppk.enabled && self.ppk.id.is_none() {
             v.push(PPK_NEEDS_ID);
         }
-        if self.backup_gateways.len() > Host::MAX_BACKUPS {
-            v.push(TOO_MANY_BACKUPS);
-        }
         if self.ike.transport == Transport::Tcp && self.ike.tcp_port.get() == 500 {
             v.push(TCP_PORT_500);
         }
@@ -799,13 +568,7 @@ impl FortiGate {
             if !self.sso.enabled && self.auth.mode == UserAuth::None {
                 v.push(CERT_NEEDS_USER);
             }
-            if self.gateway_auth.cert_name.is_none()
-                && self
-                    .gateway
-                    .iter()
-                    .chain(&self.backup_gateways)
-                    .any(|g| matches!(g, Host::Ip(_)))
-            {
+            if self.gateway_auth.cert_name.is_none() && matches!(self.gateway, Some(Host::Ip(_))) {
                 v.push(CERT_NEEDS_NAME);
             }
         }
@@ -827,8 +590,6 @@ pub struct Config {
     pub unreadable: BTreeMap<String, String>,
     /// keyring ids whose profile file is gone; Save deletes their keyring items
     pub orphans: Vec<String>,
-    /// ids of profiles whose file is in an older format (e.g. `custom_routes = ""`); Save rewrites them
-    pub outdated: HashSet<String>,
     /// problems `load` found, shown at startup
     pub load_errors: Vec<String>,
 }
@@ -844,7 +605,6 @@ impl Default for Config {
             show_log: false,
             unreadable: BTreeMap::new(),
             orphans: Vec::new(),
-            outdated: HashSet::new(),
             load_errors: Vec::new(),
         }
     }
@@ -853,10 +613,7 @@ impl Default for Config {
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct AppFile {
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "empty_as_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     uid: Option<ClientUid>,
     verbose: bool,
     notifications: bool,
@@ -1006,15 +763,8 @@ pub fn sparse<T: Serialize + Default>(v: &T) -> String {
     toml::to_string(&t).expect("a TOML table serializes")
 }
 
-/// Whether the file at `path` holds `p` in another form than Save writes now (an older format, such as
-/// `custom_routes = ""`, or defaults written out). Comments and key order don't count: those files are left alone.
-fn is_outdated(path: &Path, p: &Profile) -> bool {
-    let table = |s: &str| toml::from_str::<toml::Table>(s).ok();
-    std::fs::read_to_string(path).is_ok_and(|text| table(&text) != table(&sparse(p)))
-}
-
-/// A profile file's settings; id and name are left for the caller. The `type` key picks the type, then the type's
-/// settings are read from the whole text, so an error names the line and key as toml reports them.
+/// A profile file's settings; id and name are left for the caller. The settings are read from the whole text, so an
+/// error names the line and key as toml reports them.
 pub fn parse_profile(s: &str) -> Result<Profile, String> {
     #[derive(Deserialize, Default)]
     #[serde(default)]
@@ -1027,24 +777,15 @@ pub fn parse_profile(s: &str) -> Result<Profile, String> {
     // there (an integer too large, say) would otherwise pass unseen
     toml::from_str::<toml::Table>(s).map_err(err)?;
     let common: Common = toml::from_str(s).map_err(err)?;
-    let kind = match common.r#type.as_deref() {
-        None => Kind::FortiGateIkev2,
-        Some(id) => Kind::ALL
-            .into_iter()
-            .find(|k| k.id() == id)
-            .ok_or_else(|| {
-                format!(
-                    "Unknown connection type {id:?}. GateLink VPN knows {}.",
-                    Kind::ALL.map(Kind::id).join(", ")
-                )
-            })?,
-    };
-    let vpn = match kind {
-        Kind::FortiGateIkev2 => Vpn::FortiGate(toml::from_str(s).map_err(err)?),
-    };
+    if let Some(other) = common.r#type.filter(|t| t != TYPE) {
+        return Err(format!(
+            "Unknown connection type {other:?}. GateLink VPN knows {TYPE}."
+        ));
+    }
     Ok(Profile {
         description: common.description,
-        ..Profile::new(vpn)
+        fortigate: toml::from_str(s).map_err(err)?,
+        ..Profile::default()
     })
 }
 
@@ -1085,6 +826,11 @@ fn read<T>(
             ))
         })
         .ok()
+}
+
+/// Whether both paths lead to one file: names that differ in upper and lower case, on a file system that ignores it.
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// Atomic write with 0600 permissions, in a 0700 directory. On Windows the files are in the user's own
@@ -1139,10 +885,11 @@ impl Config {
             .collect()
     }
 
-    /// Why profile `i`'s name can't be saved: an earlier profile has it, or an unreadable file does.
+    /// Why profile `i`'s name can't be saved: an earlier profile has it, also in other upper and lower case, or an
+    /// unreadable file does.
     pub fn name_problem(&self, i: usize) -> Option<&'static str> {
         let name = &self.profiles[i].name;
-        (self.profiles[..i].iter().any(|p| &p.name == name))
+        (self.profiles[..i].iter().any(|p| p.name.same_file(name)))
             .then_some("Another connection already has this name.")
             .or_else(|| {
                 self.unreadable
@@ -1154,7 +901,8 @@ impl Config {
     /// `base`, or `base 2`, `base 3`, ...: the first name no profile (or unreadable file) uses.
     pub fn unique_name(&self, base: &ProfileName) -> ProfileName {
         let taken = |n: &ProfileName| {
-            self.profiles.iter().any(|p| &p.name == n) || self.unreadable.contains_key(n.as_str())
+            self.profiles.iter().any(|p| p.name.same_file(n))
+                || self.unreadable.contains_key(n.as_str())
         };
         if !taken(base) {
             return base.clone();
@@ -1211,12 +959,23 @@ impl Config {
         files.sort();
         let mut profiles = Vec::new();
         let mut unreadable = BTreeMap::new();
-        let mut outdated = HashSet::new();
         for path in files {
             let Some(stem) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned) else {
                 continue;
             };
-            let id = state.ids.get(&stem).cloned().unwrap_or_else(new_uid);
+            // also under a name in other upper and lower case: a Save that was interrupted while it renamed
+            let id = state
+                .ids
+                .get(&stem)
+                .or_else(|| {
+                    let lower = stem.to_lowercase();
+                    state
+                        .ids
+                        .iter()
+                        .find_map(|(n, id)| (n.to_lowercase() == lower).then_some(id))
+                })
+                .cloned()
+                .unwrap_or_else(new_uid);
             let name = match stem.parse::<ProfileName>() {
                 Ok(n) => n,
                 Err(why) => {
@@ -1232,12 +991,7 @@ impl Config {
             };
             let help = "fix the file; until then Save leaves it alone";
             match read(&path, parse_profile, help, &mut errors) {
-                Some(p) => {
-                    if is_outdated(&path, &p) {
-                        outdated.insert(id.clone());
-                    }
-                    profiles.push(Profile { id, name, ..p })
-                }
+                Some(p) => profiles.push(Profile { id, name, ..p }),
                 None => {
                     unreadable.insert(stem, id);
                 }
@@ -1288,7 +1042,6 @@ impl Config {
             show_log: state.show_log,
             unreadable,
             orphans,
-            outdated,
             load_errors: errors,
         }
     }
@@ -1313,12 +1066,10 @@ impl Config {
             c.show_log = false;
             c.unreadable.clear();
             c.orphans.clear();
-            c.outdated.clear();
             c.load_errors.clear();
             for p in &mut c.profiles {
-                let Vpn::FortiGate(f) = &mut p.vpn;
-                if !f.auth.save_password {
-                    f.auth.password.clear();
+                if !p.fortigate.auth.save_password {
+                    p.fortigate.auth.password.clear();
                 }
             }
             c
@@ -1334,10 +1085,13 @@ impl Config {
     /// state) that no profile uses any more (renamed or removed). A profile unchanged since `saved` whose file exists
     /// isn't rewritten, so hand edits to it are kept. In this order an interrupted Save leaves at worst an extra
     /// profile file, never state.json mapping an id to a name whose file is gone. Errors name the failing path.
+    ///
+    /// A name that changed in upper and lower case alone is the same file on macOS and Windows: there the file just
+    /// written still has its old spelling, and is renamed instead of deleted.
     pub fn save_to(&self, paths: &Paths, saved: &Config) -> Result<(), String> {
         for p in &self.profiles {
             let path = paths.profile_file(p.name.as_str());
-            if !(saved.profiles.contains(p) && path.exists()) || self.outdated.contains(&p.id) {
+            if !(saved.profiles.contains(p) && path.exists()) {
                 write_private(&path, sparse(p).as_bytes())?;
             }
         }
@@ -1374,7 +1128,17 @@ impl Config {
             .filter(|o| !self.profiles.iter().any(|p| p.name == o.name))
         {
             let path = paths.profile_file(o.name.as_str());
-            match std::fs::remove_file(&path) {
+            let respelled = self
+                .profiles
+                .iter()
+                .find(|p| p.name.same_file(&o.name))
+                .map(|p| paths.profile_file(p.name.as_str()))
+                .filter(|new| same_file(&path, new));
+            let done = match respelled {
+                Some(new) => std::fs::rename(&path, new),
+                None => std::fs::remove_file(&path),
+            };
+            match done {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                     return Err(format!("{}: {e}", path.display()));
                 }
@@ -1388,48 +1152,6 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn backup_gateways_are_kept_in_order_and_only_written_when_there_are_any() {
-        let mut f = FortiGate::default();
-        assert!(!toml::to_string(&f).unwrap().contains("backup_gateways"));
-        assert!(
-            f.gateways().is_empty(),
-            "no gateway: backups alone are nothing to try"
-        );
-        f.backup_gateways =
-            Host::parse_list("vpn2.example.com, 192.0.2.9\nvpn2.example.com").unwrap();
-        assert!(f.gateways().is_empty());
-        f.gateway = Some("vpn.example.com".parse().unwrap());
-        let all: Vec<String> = f.gateways().iter().map(ToString::to_string).collect();
-        assert_eq!(all, ["vpn.example.com", "vpn2.example.com", "192.0.2.9"]);
-        let text = toml::to_string(&f).unwrap();
-        assert!(
-            text.contains("backup_gateways = [\"vpn2.example.com\", \"192.0.2.9\"]"),
-            "{text}"
-        );
-        assert_eq!(
-            toml::from_str::<FortiGate>(&text).unwrap().backup_gateways,
-            f.backup_gateways
-        );
-
-        // a backup that is an IP address needs the certificate's name, as the gateway does
-        f.auth.mode = UserAuth::Eap;
-        assert!(f.problems().contains(&CERT_NEEDS_NAME));
-        f.gateway_auth.cert_name = Some("CN=vpn.example.com".parse().unwrap());
-        assert!(!f.problems().contains(&CERT_NEEDS_NAME));
-
-        assert!(
-            Host::parse_list("a b c d e")
-                .unwrap_err()
-                .contains("At most 4")
-        );
-        assert!(
-            Host::parse_list("a\nb c!")
-                .unwrap_err()
-                .starts_with("Line 2: ")
-        );
-    }
 
     #[test]
     fn a_ppk_keeps_its_identity_in_the_file_and_its_key_out_of_it() {
@@ -1478,7 +1200,7 @@ mod tests {
             text.contains("transport = \"tcp\"") && text.contains("tcp_port = 4500"),
             "{text}"
         );
-        // files written before the setting existed
+        // a file that doesn't name it
         assert_eq!(
             toml::from_str::<Ike>("port = 500").unwrap().transport,
             Transport::Udp
@@ -1501,34 +1223,6 @@ mod tests {
         );
         assert_eq!(toml::from_str::<Network>(&text).unwrap(), n);
         assert!(toml::from_str::<Network>("custom_dns_domains = [\"not a name\"]").is_err());
-    }
-
-    #[test]
-    fn dns_settings_of_older_files_are_still_read() {
-        let read = |text: &str| toml::from_str::<Network>(text).unwrap();
-        assert_eq!(read("").dns_mode, DnsMode::Gateway);
-        assert_eq!(read("set_dns = true").dns_mode, DnsMode::Gateway);
-        assert_eq!(read("set_dns = false").dns_mode, DnsMode::Off);
-        // domains of one's own used to come on top of the FortiGate's: the nearest now is Custom with them
-        let n = read("dns_domains = [\"corp.example.com\"]");
-        assert_eq!(n.dns_mode, DnsMode::Custom);
-        assert_eq!(n.dns_domains, ["corp.example.com".parse().unwrap()]);
-        let off = read("set_dns = false\ndns_domains = [\"corp.example.com\"]");
-        assert_eq!(off.dns_mode, DnsMode::Off);
-        assert_eq!(
-            off.dns_domains.len(),
-            1,
-            "kept for when DNS is turned on again"
-        );
-        // a file of today: the mode decides, whatever else is in it
-        let kept = read("dns_mode = \"Gateway\"\ncustom_dns_domains = [\"corp.example.com\"]");
-        assert_eq!(kept.dns_mode, DnsMode::Gateway);
-        // and what Save writes for an old file has none of the old keys
-        let text = toml::to_string(&n).unwrap();
-        assert!(
-            !text.contains("set_dns") && !text.contains("\ndns_domains"),
-            "{text}"
-        );
     }
 
     #[test]
@@ -1632,8 +1326,8 @@ mod tests {
     fn profile_file_has_no_secrets_id_or_name() {
         let mut p = profile("Office");
         p.psk = "topsecret".into();
-        p.fg().auth.password = "hunter2".into();
-        p.fg().auth.save_password = true;
+        p.fortigate.auth.password = "hunter2".into();
+        p.fortigate.auth.save_password = true;
         assert_eq!(sparse(&p), "[auth]\nsave_password = true\n");
     }
 
@@ -1693,6 +1387,48 @@ mod tests {
             saved.profiles[1].id,
             "id follows the profile, not the name"
         );
+    }
+
+    #[test]
+    fn a_rename_in_upper_and_lower_case_alone_keeps_the_file_and_the_id() {
+        let t = Tmp::new();
+        let saved = Config {
+            profiles: vec![profile("Office"), profile("Lab")],
+            ..Config::default()
+        };
+        saved.save_to(&t.paths, &saved).unwrap();
+        let mut c = saved.clone();
+        c.profiles[0].name = "office".into();
+        c.profiles[0].fortigate.gateway = Some("vpn.example.com".parse().unwrap());
+        c.save_to(&t.paths, &saved).unwrap();
+        // one file under the new spelling, whether or not the file system tells the two apart
+        assert_eq!(t.files(), ["Lab.toml", "office.toml"]);
+        let l = Config::load_from(&t.paths);
+        assert!(l.orphans.is_empty(), "{:?}", l.orphans);
+        let office = l.profiles.iter().find(|p| p.name.as_str() == "office");
+        assert_eq!(office, Some(&c.profiles[0]), "settings and id");
+    }
+
+    #[test]
+    fn an_id_is_found_under_a_name_in_other_case() {
+        // a Save interrupted between state.json and the rename of the file, where case doesn't count
+        let t = Tmp::new();
+        let c = Config {
+            profiles: vec![profile("office")],
+            ..Config::default()
+        };
+        c.save_to(&t.paths, &c).unwrap();
+        std::fs::rename(
+            t.paths.profile_file("office"),
+            t.paths.profile_file("Office"),
+        )
+        .unwrap();
+        let l = Config::load_from(&t.paths);
+        assert_eq!(
+            (l.profiles[0].name.as_str(), &l.profiles[0].id),
+            ("Office", &c.profiles[0].id)
+        );
+        assert!(l.orphans.is_empty(), "{:?}", l.orphans);
     }
 
     #[test]
@@ -1831,23 +1567,23 @@ mod tests {
     #[test]
     fn changed_profile_fields_round_trip() {
         let mut p = profile("Office");
-        p.fg().gateway = Some("vpn.example.com".parse().unwrap());
-        p.fg().sso.port = Port::new(10443).unwrap();
-        p.fg().auth.mode = UserAuth::Certificate;
-        p.fg().auth.cert_file = Some("/home/jane/vpn/jane.pem".parse().unwrap());
-        p.fg().auth.key_file = Some("/home/jane/vpn/jane.key".parse().unwrap());
-        p.fg().ike.proposals = vec!["aes256-sha512".parse().unwrap()];
-        p.fg().ike.dh_groups = vec![DhGroup::Ecp384, DhGroup::Ecp521];
-        p.fg().esp.proposals = vec![
+        p.fortigate.gateway = Some("vpn.example.com".parse().unwrap());
+        p.fortigate.sso.port = Port::new(10443).unwrap();
+        p.fortigate.auth.mode = UserAuth::Certificate;
+        p.fortigate.auth.cert_file = Some("/home/jane/vpn/jane.pem".parse().unwrap());
+        p.fortigate.auth.key_file = Some("/home/jane/vpn/jane.key".parse().unwrap());
+        p.fortigate.ike.proposals = vec!["aes256-sha512".parse().unwrap()];
+        p.fortigate.ike.dh_groups = vec![DhGroup::Ecp384, DhGroup::Ecp521];
+        p.fortigate.esp.proposals = vec![
             "aes192-sha384".parse().unwrap(),
             "aes128-sha1".parse().unwrap(),
         ];
-        p.fg().network.route_mode = RouteMode::Custom;
-        p.fg().network.custom_routes = vec![
+        p.fortigate.network.route_mode = RouteMode::Custom;
+        p.fortigate.network.custom_routes = vec![
             "10.0.0.0/8".parse().unwrap(),
             "192.168.10.0/24".parse().unwrap(),
         ];
-        p.fg().network.mtu = Mtu::try_from(1300).unwrap();
+        p.fortigate.network.mtu = Mtu::try_from(1300).unwrap();
         let s = sparse(&p);
         assert!(
             s.contains("gateway = \"vpn.example.com\"")
@@ -1877,14 +1613,14 @@ mod tests {
     #[test]
     fn only_changed_keys_and_their_sections_are_written() {
         let mut p = profile("Office");
-        p.fg().sso.port = Port::new(10443).unwrap();
+        p.fortigate.sso.port = Port::new(10443).unwrap();
         assert_eq!(sparse(&p), "[sso]\nport = 10443\n");
-        p.fg().gateway = Some("vpn.example.com".parse().unwrap());
+        p.fortigate.gateway = Some("vpn.example.com".parse().unwrap());
         assert_eq!(
             sparse(&p),
             "gateway = \"vpn.example.com\"\n\n[sso]\nport = 10443\n"
         );
-        p.fg().auth.username = Some("jane".parse().unwrap());
+        p.fortigate.auth.username = Some("jane".parse().unwrap());
         p.description = "Office".into();
         assert_eq!(
             sparse(&p),
@@ -1939,9 +1675,8 @@ mod tests {
         let p = parse_profile(s).unwrap();
         let want = Profile {
             description: "Office".into(),
-            ..Profile::new(Vpn::FortiGate(FortiGate {
+            fortigate: FortiGate {
                 ppk: Ppk::default(),
-                backup_gateways: vec![],
                 gateway: Some("vpn.example.com".parse().unwrap()),
                 sso: Sso {
                     port: Port::new(10443).unwrap(),
@@ -1977,7 +1712,8 @@ mod tests {
                     custom_routes: vec!["10.0.0.0/8".parse().unwrap()],
                     ..Network::default()
                 },
-            }))
+            },
+            ..Profile::default()
         };
         assert_eq!(
             Profile {
@@ -1990,31 +1726,6 @@ mod tests {
     }
 
     #[test]
-    fn old_profile_files_still_load() {
-        // written by the version before typed settings: custom_routes was one string
-        let s = "[ike]\nnatt_keepalive = 20\n\n[sso]\ntimeout = 300\n\n[network]\nroute_mode = \"Custom\"\ncustom_routes = \"10.0.0.0/8, 192.168.10.0/24\"\n";
-        let p = parse_profile(s).unwrap();
-        assert_eq!(
-            p.fortigate().unwrap().network.custom_routes,
-            [
-                "10.0.0.0/8".parse::<Ipv4Net>().unwrap(),
-                "192.168.10.0/24".parse().unwrap()
-            ]
-        );
-        assert_eq!(
-            (
-                p.fortigate().unwrap().ike.natt_keepalive.get(),
-                p.fortigate().unwrap().sso.timeout.get()
-            ),
-            (20, 300)
-        );
-        assert!(
-            sparse(&p).contains("custom_routes = [\"10.0.0.0/8\", \"192.168.10.0/24\"]"),
-            "Save writes the array"
-        );
-    }
-
-    #[test]
     fn a_bad_value_makes_the_profile_unreadable_and_says_which() {
         for (file, field) in [
             ("[network]\nifname = \"x;y\"\n", "Use 1 to 15 letters"),
@@ -2023,9 +1734,20 @@ mod tests {
                 "Did you mean 10.1.0.0/16?",
             ),
             (
-                "[network]\ncustom_routes = \"10.0.0.0/8, nonsense\"\n",
-                "Line 1: Expected a network",
+                "[network]\ncustom_routes = [\"10.0.0.0/8\", \"nonsense\"]\n",
+                "Expected a network",
             ),
+            // a list is a list, an unset value is left out, and text is taken as written
+            (
+                "[network]\ncustom_routes = \"10.0.0.0/8\"\n",
+                "custom_routes",
+            ),
+            ("gateway = \"\"\n", "Expected a host name"),
+            (
+                "[auth]\nusername = \"jane \"\n",
+                "cannot start or end with a space",
+            ),
+            ("[network]\nset_dns = false\ndns_mode = 1\n", "dns_mode"),
             ("gateway = \"a b\"\n", "Expected a host name"),
             ("[ike]\nport = 0\n", "Port must be 1 to 65535."),
             ("[ike]\ndh_groups = [5]\n", "DH group 5"),
@@ -2041,10 +1763,10 @@ mod tests {
     fn profile_problems_name_what_is_missing() {
         let mut p = profile("Office");
         assert!(p.problems().is_empty());
-        p.fg().ike.proposals.clear();
-        p.fg().ike.dh_groups.clear();
-        p.fg().esp.proposals.clear();
-        p.fg().network.route_mode = RouteMode::Custom;
+        p.fortigate.ike.proposals.clear();
+        p.fortigate.ike.dh_groups.clear();
+        p.fortigate.esp.proposals.clear();
+        p.fortigate.network.route_mode = RouteMode::Custom;
         assert_eq!(
             p.problems(),
             [NO_P1_PROPOSAL, NO_DH_GROUP, NO_P2_PROPOSAL, NO_ROUTES]
@@ -2067,8 +1789,7 @@ mod tests {
         assert_eq!(
             parse_profile("[esp]\nproposals = [\"AES256-Sha384\"]\n")
                 .unwrap()
-                .fortigate()
-                .unwrap()
+                .fortigate
                 .esp
                 .proposals,
             ["aes256-sha384".parse::<Proposal>().unwrap()]
@@ -2076,18 +1797,11 @@ mod tests {
     }
 
     #[test]
-    fn the_type_key_picks_the_connection_type() {
-        // FortiGate files from before there were other types have no `type`, and Save keeps writing none
+    fn a_file_for_another_connection_type_is_refused() {
+        // a file needs no `type`, and Save writes none
         let p = parse_profile("gateway = \"vpn.example.com\"\n").unwrap();
-        assert_eq!(p.vpn.kind(), Kind::FortiGateIkev2);
         assert!(!sparse(&p).contains("type"), "{}", sparse(&p));
-        assert_eq!(
-            parse_profile("type = \"fortigate-ikev2\"\n")
-                .unwrap()
-                .vpn
-                .kind(),
-            Kind::FortiGateIkev2
-        );
+        assert!(parse_profile("type = \"fortigate-ikev2\"\n").is_ok());
         let e = parse_profile("type = \"wireguard\"\n").unwrap_err();
         assert!(
             e.contains(
@@ -2128,8 +1842,8 @@ mod tests {
         .unwrap();
         assert_eq!(
             (
-                p.fortigate().unwrap().gateway.clone().unwrap().to_string(),
-                p.fortigate().unwrap().sso.port.get()
+                p.fortigate.gateway.clone().unwrap().to_string(),
+                p.fortigate.sso.port.get()
             ),
             ("g".to_string(), 8443)
         );
@@ -2151,7 +1865,7 @@ mod tests {
             profiles: vec![profile("B"), profile("A")],
             ..Config::default()
         };
-        c.profiles[0].fg().gateway = Some("b.example".parse().unwrap());
+        c.profiles[0].fortigate.gateway = Some("b.example".parse().unwrap());
         c.selected = 0; // "B"
         c.show_log = false;
         c.verbose = true;
@@ -2226,7 +1940,7 @@ mod tests {
         saved.save_to(&t.paths, &saved).unwrap();
         std::fs::write(t.paths.profile_file("A"), "# hand-written\n").unwrap();
         let mut c = saved.clone();
-        c.profiles[1].fg().gateway = Some("b.example".parse().unwrap());
+        c.profiles[1].fortigate.gateway = Some("b.example".parse().unwrap());
         c.save_to(&t.paths, &saved).unwrap();
         assert_eq!(
             std::fs::read_to_string(t.paths.profile_file("A")).unwrap(),
@@ -2259,24 +1973,24 @@ mod tests {
         b.selected = 1;
         b.show_log = !a.show_log;
         b.orphans = vec![new_uid()];
-        b.profiles[0].fg().auth.password = "typed".into(); // save_password is off
+        b.profiles[0].fortigate.auth.password = "typed".into(); // save_password is off
         assert!(a.settings_eq(&b));
 
         let mut saved = a.clone();
-        saved.profiles[0].fg().auth.save_password = true;
+        saved.profiles[0].fortigate.auth.save_password = true;
         let mut typed = saved.clone();
-        typed.profiles[0].fg().auth.password = "typed".into();
+        typed.profiles[0].fortigate.auth.password = "typed".into();
         assert!(!saved.settings_eq(&typed));
 
         let mut c = a.clone();
-        c.profiles[1].fg().gateway = Some("vpn.example.com".parse().unwrap());
+        c.profiles[1].fortigate.gateway = Some("vpn.example.com".parse().unwrap());
         assert!(!a.settings_eq(&c));
     }
 
     #[test]
     fn name_errors_report_clashing_and_unreadable_names() {
         let mut c = Config {
-            profiles: ["Office", "Office", "Broken", "fine"].map(profile).to_vec(),
+            profiles: ["Office", "office", "Broken", "fine"].map(profile).to_vec(),
             ..Config::default()
         };
         c.unreadable.insert("Broken".into(), new_uid());
@@ -2284,7 +1998,8 @@ mod tests {
         assert_eq!(errors.len(), 2, "{errors:#?}");
         assert_eq!(
             errors[0],
-            "error: connection \"Office\" can't be saved\n  note: Another connection already has this name.\n  help: choose another name and click Save"
+            "error: connection \"office\" can't be saved\n  note: Another connection already has this name.\n  help: choose another name and click Save",
+            "also in other upper and lower case: one file on macOS and Windows"
         );
         assert!(errors[1].contains("A connection file with this name couldn't be read."));
         assert_eq!(
@@ -2308,6 +2023,10 @@ mod tests {
             "New connection 2"
         );
         assert_eq!(c.unique_name(&"Broken".into()).as_str(), "Broken 2");
+        assert_eq!(
+            c.unique_name(&"new CONNECTION".into()).as_str(),
+            "new CONNECTION 2"
+        );
         c.profiles.push(profile("New connection 2"));
         assert_eq!(
             c.unique_name(&"New connection".into()).as_str(),
@@ -2321,35 +2040,6 @@ mod tests {
         assert!(
             c.unique_name(&long).as_str().ends_with("x 2"),
             "shortened to fit"
-        );
-    }
-
-    #[test]
-    fn padded_username_and_local_id_from_older_files_load() {
-        // older versions wrote what was typed and trimmed it when connecting
-        let p = parse_profile(
-            "[auth]\nusername = \"jane \"\n\n[ike]\nlocal_id = \" client.example.com \"\n",
-        )
-        .unwrap();
-        assert_eq!(
-            p.fortigate()
-                .unwrap()
-                .auth
-                .username
-                .clone()
-                .unwrap()
-                .to_string(),
-            "jane"
-        );
-        assert_eq!(
-            p.fortigate()
-                .unwrap()
-                .ike
-                .local_id
-                .clone()
-                .unwrap()
-                .to_string(),
-            "client.example.com"
         );
     }
 
@@ -2393,71 +2083,8 @@ mod tests {
     }
 
     #[test]
-    fn empty_strings_from_older_files_mean_not_set() {
-        // older versions wrote a cleared text field as ""
-        let p = parse_profile(
-            "gateway = \"\"\n\n[auth]\nusername = \"\"\n\n[ike]\nlocal_id = \"  \"\n",
-        )
-        .unwrap();
-        assert_eq!(
-            (
-                p.fortigate().unwrap().gateway.clone(),
-                p.fortigate().unwrap().auth.username.clone(),
-                p.fortigate().unwrap().ike.local_id.clone()
-            ),
-            (None, None, None)
-        );
-        let t = Tmp::new();
-        std::fs::create_dir_all(&t.paths.config_dir).unwrap();
-        std::fs::write(t.paths.config_file(), "uid = \"\"\n").unwrap();
-        let l = Config::load_from(&t.paths);
-        assert!(l.load_errors.is_empty(), "{:?}", l.load_errors);
-        assert_eq!(
-            l.uid.to_string().len(),
-            32,
-            "an empty uid gets a new one, as before"
-        );
-    }
-
-    #[test]
-    fn files_in_an_older_format_are_rewritten_by_the_next_save() {
-        let t = Tmp::new();
-        std::fs::create_dir_all(t.paths.profiles_dir()).unwrap();
-        // what the version before typed settings wrote
-        std::fs::write(
-            t.paths.profile_file("Old"),
-            "gateway = \"vpn.example.com\"\n\n[auth]\nusername = \"\"\n\n[network]\ncustom_routes = \"\"\n",
-        )
-        .unwrap();
-        // current format, with a hand-written comment: left alone
-        std::fs::write(
-            t.paths.profile_file("Current"),
-            "# mine\ngateway = \"vpn.example.com\"\n",
-        )
-        .unwrap();
-        let l = Config::load_from(&t.paths);
-        assert!(l.load_errors.is_empty(), "{:?}", l.load_errors);
-        let old = l
-            .profiles
-            .iter()
-            .find(|p| p.name.as_str() == "Old")
-            .unwrap();
-        assert_eq!(l.outdated.iter().collect::<Vec<_>>(), [&old.id]);
-        l.save_to(&t.paths, &l).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(t.paths.profile_file("Old")).unwrap(),
-            "gateway = \"vpn.example.com\"\n"
-        );
-        assert_eq!(
-            std::fs::read_to_string(t.paths.profile_file("Current")).unwrap(),
-            "# mine\ngateway = \"vpn.example.com\"\n"
-        );
-        assert!(Config::load_from(&t.paths).outdated.is_empty());
-    }
-
-    #[test]
-    fn an_old_log_file_setting_is_ignored() {
-        // the log-file option is gone; a config.toml that still has it loads, and the next Save drops the key
+    fn an_unknown_key_in_config_toml_is_ignored() {
+        // a config.toml with a key this version doesn't know loads, and the next Save drops the key
         let t = Tmp::new();
         std::fs::create_dir_all(&t.paths.config_dir).unwrap();
         std::fs::write(

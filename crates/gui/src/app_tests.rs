@@ -266,7 +266,7 @@ fn view_state_and_unsaved_password_are_not_changes() {
     app.save();
     app.cfg.selected = 1;
     app.cfg.show_log = !app.cfg.show_log;
-    app.cfg.profiles[0].fg().auth.password = "typed".into(); // "Save password" is off
+    app.cfg.profiles[0].fortigate.auth.password = "typed".into(); // "Save password" is off
     assert!(!app.unsaved());
 }
 
@@ -818,7 +818,7 @@ fn type_bad_gateway(app: &mut App, i: usize) {
     app.drafts.edit_opt(
         key,
         "vpn example".into(),
-        &mut app.cfg.profiles[i].fg().gateway,
+        &mut app.cfg.profiles[i].fortigate.gateway,
     );
 }
 
@@ -932,7 +932,7 @@ fn deleting_a_profile_drops_its_drafts() {
 fn empty_custom_routes_block_save() {
     let _t = TempConfig::new();
     let mut app = app_with(&MemoryStore::default());
-    app.cfg.profiles[0].fg().network.route_mode = RouteMode::Custom;
+    app.cfg.profiles[0].fortigate.network.route_mode = RouteMode::Custom;
     assert_eq!(
         app.problems()
             .iter()
@@ -1068,7 +1068,7 @@ fn backend_events_drive_the_status() {
     });
     assert_eq!(app.log.len(), logged, "the backend logged it already");
     assert_eq!(
-        app.error.as_deref(),
+        app.error.map(|e| e.to_string()).as_deref(),
         Some("error: couldn't connect\n  note: no answer\n  help: the log has the details"),
         "shown like the app's other errors"
     );
@@ -1103,11 +1103,11 @@ fn a_field_the_mode_does_not_use_does_not_block() {
     app.drafts.edit_opt(
         key.clone(),
         "jané".into(),
-        &mut app.cfg.profiles[0].fg().auth.username,
+        &mut app.cfg.profiles[0].fortigate.auth.username,
     );
-    app.cfg.profiles[0].fg().sso.enabled = true;
+    app.cfg.profiles[0].fortigate.sso.enabled = true;
     assert!(app.problems().is_empty(), "SSO doesn't use the username");
-    app.cfg.profiles[0].fg().sso.enabled = false;
+    app.cfg.profiles[0].fortigate.sso.enabled = false;
     assert_eq!(
         app.problems().len(),
         1,
@@ -1272,7 +1272,7 @@ fn typing_an_invalid_gateway_keeps_focus_and_the_label_above_the_field() {
 fn typing_a_custom_route_is_not_reformatted_halfway() {
     let _t = TempConfig::new();
     let mut app = app_with(&MemoryStore::default());
-    app.cfg.profiles[0].fg().network.route_mode = RouteMode::Custom;
+    app.cfg.profiles[0].fortigate.network.route_mode = RouteMode::Custom;
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     frame_focus(&ctx, &mut app, vec![]);
@@ -1294,47 +1294,16 @@ fn typing_a_custom_route_is_not_reformatted_halfway() {
     );
     type_slowly(&ctx, &mut app, Field::CustomRoutes, "10.0.0.0/8");
     assert_eq!(
-        app.cfg.profiles[0]
-            .fortigate()
-            .unwrap()
-            .network
-            .custom_routes,
+        app.cfg.profiles[0].fortigate.network.custom_routes,
         ["10.0.0.0/8".parse::<net::Ipv4Net>().unwrap()]
     );
     // the same field takes IPv6 networks; they go to their own list
     type_slowly(&ctx, &mut app, Field::CustomRoutes, ",fd00:10::/64");
-    let n = &app.cfg.profiles[0].fortigate().unwrap().network;
+    let n = &app.cfg.profiles[0].fortigate.network;
     assert_eq!(n.custom_routes.len(), 1);
     assert_eq!(
         n.custom_routes6,
         ["fd00:10::/64".parse::<net::Ipv6Net>().unwrap()]
-    );
-}
-
-#[test]
-fn an_older_file_format_counts_as_a_change_until_saved() {
-    let _t = TempConfig::new();
-    let paths = Paths::from_env();
-    std::fs::create_dir_all(paths.profiles_dir()).unwrap();
-    std::fs::write(
-        paths.profile_file("Old"),
-        "[network]\ncustom_routes = \"\"\n",
-    )
-    .unwrap();
-    // not a first start (that saves straight away)
-    std::fs::write(
-        paths.config_file(),
-        "uid = \"0123456789ABCDEF0123456789ABCDEF\"\n",
-    )
-    .unwrap();
-    let mut app = app_with(&MemoryStore::default());
-    assert!(app.unsaved(), "Save is offered for the old file");
-    app.save();
-    assert_eq!(app.save_error, None);
-    assert!(!app.unsaved());
-    assert_eq!(
-        std::fs::read_to_string(paths.profile_file("Old")).unwrap(),
-        ""
     );
 }
 
@@ -1479,15 +1448,10 @@ fn fix_button_focuses_the_field_and_clears_on_another_connection() {
     let _t = TempConfig::new();
     let mut app = app_with_connection(&MemoryStore::default());
     app.add_profile(Profile::default());
-    let Vpn::FortiGate(f) = &mut app.cfg.profiles[0].vpn;
+    let f = &mut app.cfg.profiles[0].fortigate;
     f.gateway_auth.method = GatewayAuthMethod::Psk;
     app.cfg.selected = 0;
-    app.error = Some(diag(
-        "error",
-        "can't connect without a pre-shared key",
-        "the FortiGate proves who it is with it",
-        "enter it",
-    ));
+    app.error = Some(ConnectError::Missing(diag::Fix::Psk));
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     frame_focus(&ctx, &mut app, vec![]);
@@ -1539,7 +1503,7 @@ fn long_names_truncate_without_moving_the_buttons() {
     let connect_rect = |name: &str| {
         let mut app = app_with(&MemoryStore::default());
         app.cfg.profiles[0].name = name.parse().unwrap();
-        app.cfg.profiles[0].fg().gateway = Some("vpn.example.com".parse().unwrap());
+        app.cfg.profiles[0].fortigate.gateway = Some("vpn.example.com".parse().unwrap());
         app.cfg.profiles[0].psk = "k".into();
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -1629,14 +1593,9 @@ fn stat_cards_fit_the_default_window() {
 fn fix_button_scrolls_the_field_into_view() {
     let _t = TempConfig::new();
     let mut app = app_with_connection(&MemoryStore::default());
-    app.cfg.profiles[0].fg().sso.enabled = false;
+    app.cfg.profiles[0].fortigate.sso.enabled = false;
     app.cfg.show_log = true;
-    app.error = Some(diag(
-        "error",
-        "can't connect without a username and password",
-        "with SSO off, this connection signs in with them",
-        "enter them",
-    ));
+    app.error = Some(ConnectError::Missing(diag::Fix::Credentials));
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let size = egui::vec2(760.0, 520.0);
@@ -1784,7 +1743,7 @@ fn no_engine() -> String {
 }
 
 #[test]
-fn new_connection_lists_the_types_and_blocks_one_whose_engine_is_missing() {
+fn new_connection_adds_one_and_is_blocked_while_the_engine_is_missing() {
     let _t = TempConfig::new();
     let mut app = app_with_connection(&MemoryStore::default());
     let ctx = egui::Context::default();
@@ -1793,29 +1752,21 @@ fn new_connection_lists_the_types_and_blocks_one_whose_engine_is_missing() {
     let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
     app_frame(&ctx, &mut app, vec![click_event(&nodes, "New Connection")]);
     let nc = app.new_connection.as_mut().expect("the dialog is open");
-    nc.missing = [None];
+    nc.missing = None;
     nc.gateway = "vpn.example.com".into();
     let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
-    for kind in crate::config::Kind::ALL {
-        assert!(
-            button(&nodes, kind.name()).is_some(),
-            "{} listed",
-            kind.name()
-        );
-    }
     let n = app.cfg.profiles.len();
     app_frame(&ctx, &mut app, vec![click_event(&nodes, "Add Connection")]);
     assert!(app.new_connection.is_none(), "added: the dialog closes");
     assert_eq!(app.cfg.profiles.len(), n + 1);
     let added = &app.cfg.profiles[app.cfg.selected];
     assert_eq!(added.gateway_text(), "vpn.example.com");
-    assert_eq!(added.vpn.kind(), crate::config::Kind::FortiGateIkev2);
 
     // without strongSwan: the note says so and Add Connection can't be clicked
     let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
     app_frame(&ctx, &mut app, vec![click_event(&nodes, "New Connection")]);
     let nc = app.new_connection.as_mut().unwrap();
-    nc.missing = [Some(no_engine())];
+    nc.missing = Some(no_engine());
     nc.gateway = "vpn2.example.com".into();
     let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
     assert!(button(&nodes, "Add Connection").unwrap().is_disabled());
@@ -1832,12 +1783,12 @@ fn new_connection_fits_the_smallest_window() {
     app.new_connection = Some(NewConnection::open(app.launcher.as_ref()));
     let nc = app.new_connection.as_mut().unwrap();
     // the tallest form: with the missing-engine note
-    nc.missing = [Some(no_engine())];
+    nc.missing = Some(no_engine());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let size = egui::vec2(760.0, 520.0); // the window's minimum (main.rs)
     let (nodes, _) = sized_frames(&mut app, &ctx, size, 3, vec![]);
-    for label in ["Close", "FortiGate", "Cancel", "Add Connection"] {
+    for label in ["Close", "Cancel", "Add Connection"] {
         let b = button(&nodes, label)
             .unwrap_or_else(|| panic!("{label} shown"))
             .bounds()
@@ -1880,12 +1831,12 @@ fn a_certificate_sign_in_asks_for_its_files() {
         assert!(labels.iter().any(|l| l == "Certificate"), "{labels:?}");
         labels.iter().filter(|l| *l == label).count()
     };
-    app.cfg.profiles[0].fg().sso.enabled = false;
+    app.cfg.profiles[0].fortigate.sso.enabled = false;
     assert_eq!(buttons(&mut app, "Choose…"), 0);
-    app.cfg.profiles[0].fg().auth.mode = UserAuth::Certificate;
+    app.cfg.profiles[0].fortigate.auth.mode = UserAuth::Certificate;
     assert_eq!(buttons(&mut app, "Choose…"), 1, "the certificate's file");
     assert_eq!(buttons(&mut app, "Import…"), 0, "nothing is imported");
-    assert!(!app.cfg.profiles[0].fg().has_client_cert());
+    assert!(!app.cfg.profiles[0].fortigate.has_client_cert());
     let id = app.cfg.profiles[0].id.clone();
     let path = |f: &Option<net::FilePath>| f.as_ref().map(|f| f.as_path().to_path_buf());
     // no file, or one that can't be used: nothing changes
@@ -1898,7 +1849,7 @@ fn a_certificate_sign_in_asks_for_its_files() {
         "{:?}",
         app.cert_choice_error
     );
-    assert!(!app.cfg.profiles[0].fg().has_client_cert());
+    assert!(!app.cfg.profiles[0].fortigate.has_client_cert());
     // a certificate alone: the key's file is asked for next, and only both are taken
     app.picked(Pick::ClientCert(id.clone()), Some(client_file("ec.pem")));
     let next = Pick::ClientKeyOf(id.clone(), client_file("ec.pem"));
@@ -1908,9 +1859,9 @@ fn a_certificate_sign_in_asks_for_its_files() {
         "shown on the next frame"
     );
     assert!(app.cert_choice_error.is_none());
-    assert!(!app.cfg.profiles[0].fg().has_client_cert());
+    assert!(!app.cfg.profiles[0].fortigate.has_client_cert());
     app.picked(next, Some(client_file("ec.key")));
-    let auth = app.cfg.profiles[0].fg().auth.clone();
+    let auth = app.cfg.profiles[0].fortigate.auth.clone();
     assert_eq!(path(&auth.cert_file), Some(client_file("ec.pem")));
     assert_eq!(path(&auth.key_file), Some(client_file("ec.key")));
     assert!(auth.cert_passphrase.is_empty());
@@ -1920,7 +1871,7 @@ fn a_certificate_sign_in_asks_for_its_files() {
     app.picked(Pick::ClientKey(id.clone()), Some(client_file("other.key")));
     assert!(app.cert_choice_error.is_some());
     assert_eq!(
-        path(&app.cfg.profiles[0].fg().auth.key_file),
+        path(&app.cfg.profiles[0].fortigate.auth.key_file),
         Some(client_file("ec.key"))
     );
     app.picked(
@@ -1928,12 +1879,12 @@ fn a_certificate_sign_in_asks_for_its_files() {
         Some(client_file("ec-sec1.key")),
     );
     assert_eq!(
-        path(&app.cfg.profiles[0].fg().auth.key_file),
+        path(&app.cfg.profiles[0].fortigate.auth.key_file),
         Some(client_file("ec-sec1.key"))
     );
     // one file with both: the key's row goes
     app.picked(Pick::ClientCert(id), Some(client_file("bundle.pem")));
-    let auth = app.cfg.profiles[0].fg().auth.clone();
+    let auth = app.cfg.profiles[0].fortigate.auth.clone();
     assert_eq!(path(&auth.cert_file), Some(client_file("bundle.pem")));
     assert_eq!(auth.key_file, None);
     assert_eq!(buttons(&mut app, "Choose…"), 1);
@@ -1945,9 +1896,9 @@ fn a_protected_certificate_file_stays_where_it_is_and_its_passphrase_is_kept() {
     let store = MemoryStore::default();
     let mut app = app_with_connection(&store);
     let id = app.cfg.profiles[0].id.clone();
-    app.cfg.profiles[0].fg().sso.enabled = false;
-    app.cfg.profiles[0].fg().auth.mode = UserAuth::Certificate;
-    let auth = |app: &App| app.cfg.profiles[0].fortigate().unwrap().auth.clone();
+    app.cfg.profiles[0].fortigate.sso.enabled = false;
+    app.cfg.profiles[0].fortigate.auth.mode = UserAuth::Certificate;
+    let auth = |app: &App| app.cfg.profiles[0].fortigate.auth.clone();
 
     // the key has a passphrase: the dialog opens, and stays open after a wrong one
     app.picked(Pick::ClientCert(id.clone()), Some(client_file("ec.pem")));
@@ -2033,14 +1984,13 @@ fn the_gateway_authentication_decides_which_fields_are_shown() {
     let id = app.cfg.profiles[0].id.clone();
     app.picked(Pick::Ca(id.clone()), None);
     assert_eq!(
-        app.cfg.profiles[0].fg().gateway_auth.ca_file,
-        None,
+        app.cfg.profiles[0].fortigate.gateway_auth.ca_file, None,
         "a closed dialog changes nothing"
     );
     app.picked(Pick::Ca(id), Some(ca.clone()));
     assert_eq!(
         app.cfg.profiles[0]
-            .fg()
+            .fortigate
             .gateway_auth
             .ca_file
             .as_ref()
@@ -2049,7 +1999,7 @@ fn the_gateway_authentication_decides_which_fields_are_shown() {
     );
     let labels = editor_labels(&mut app);
     assert!(has(&labels, "Choose…"));
-    let Vpn::FortiGate(f) = &mut app.cfg.profiles[0].vpn;
+    let f = &mut app.cfg.profiles[0].fortigate;
     f.gateway_auth.method = GatewayAuthMethod::Psk;
     let labels = editor_labels(&mut app);
     assert!(has(&labels, "Pre-shared Key"));
@@ -2110,7 +2060,7 @@ fn a_connection_file_is_imported_as_a_new_connection() {
     let p = &app.cfg.profiles[before];
     assert_eq!(p.name.as_str(), "Office", "named after the file");
     assert_eq!(p.gateway_text(), "vpn.example.com");
-    assert!(p.fortigate().unwrap().sso.enabled);
+    assert!(p.fortigate.sso.enabled);
     assert!(app.unsaved(), "nothing is written until Save");
     // the same file again: another connection, under another name and id
     app.picked(Pick::Import, Some(file));
@@ -2138,7 +2088,7 @@ fn a_connection_file_is_imported_as_a_new_connection() {
 fn tcp_transport_swaps_the_port_field_and_frees_the_unused_ones() {
     let mut p = Profile::default();
     assert!(Field::IkePort.in_use(&p) && Field::IfName.in_use(&p) && !Field::TcpPort.in_use(&p));
-    let Vpn::FortiGate(f) = &mut p.vpn;
+    let f = &mut p.fortigate;
     f.ike.transport = net::Transport::Tcp;
     assert!(!Field::IkePort.in_use(&p) && !Field::IfName.in_use(&p) && Field::TcpPort.in_use(&p));
 }
@@ -2147,7 +2097,7 @@ fn tcp_transport_swaps_the_port_field_and_frees_the_unused_ones() {
 fn the_ppk_identity_counts_only_while_the_ppk_is_on() {
     let mut p = Profile::default();
     assert!(!Field::PpkId.in_use(&p));
-    let Vpn::FortiGate(f) = &mut p.vpn;
+    let f = &mut p.fortigate;
     f.ppk.enabled = true;
     assert!(Field::PpkId.in_use(&p));
     assert!(p.problems().contains(&config::PPK_NEEDS_ID));

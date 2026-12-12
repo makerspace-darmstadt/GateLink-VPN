@@ -477,17 +477,17 @@ impl App {
         }
     }
 
-    /// New Connection: the connection types as a list on the left (more types only add rows), the selected type's
-    /// first settings on the right. A type whose VPN engine isn't installed says so and can't be added.
+    /// New Connection: name and gateway; the rest is set in the editor afterwards. Without the VPN engine it says
+    /// so and nothing can be added.
     fn new_connection_dialog(&mut self, ctx: &egui::Context) {
         let Some(nc) = &mut self.new_connection else {
             return;
         };
         let mut close = false;
         let mut added = None;
-        // never larger than the window: the list and the form scroll inside, the buttons stay in view below them
+        // never larger than the window: the form scrolls inside, the buttons stay in view below it
         let window = ctx.content_rect().size();
-        let width = (window.x - 64.0).min(720.0);
+        let width = (window.x - 64.0).min(480.0);
         let body = (window.y - 190.0).clamp(140.0, 380.0);
         let modal = egui::Modal::new(egui::Id::unique("new_connection")).show(ctx, |ui| {
             ui.set_width(width);
@@ -498,57 +498,25 @@ impl App {
                 });
             });
             ui.separator();
-            let mut footer = None;
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(200.0);
-                    theme::eyebrow(ui, "Connection type");
-                    egui::ScrollArea::vertical()
-                        .id_salt("connection types")
-                        .max_height(body - 24.0)
-                        .show(ui, |ui| {
-                            for kind in Kind::ALL {
-                                let missing = nc.missing(kind).is_some();
-                                if kind_row(ui, kind, nc.kind == kind, missing).clicked() {
-                                    nc.kind = kind;
-                                }
-                            }
-                        });
+            let mut blocked = None;
+            egui::ScrollArea::vertical()
+                .id_salt("connection form")
+                .max_height(body)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 12.0;
+                    blocked = new_connection_form(ui, nc);
                 });
-                // as tall as the form: a plain separator takes all the height left in the modal
-                ui.add_sized([8.0, body], egui::Separator::default().vertical());
-                ui.vertical(|ui| {
-                    ui.set_width(ui.available_width());
-                    egui::ScrollArea::vertical()
-                        .id_salt(("connection form", nc.kind.name()))
-                        .max_height(body)
-                        .min_scrolled_height(body)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 12.0;
-                            footer = Some(match nc.kind {
-                                Kind::FortiGateIkev2 => fortigate_form(ui, nc),
-                            });
-                        });
-                });
-            });
             ui.separator();
-            let Some(Footer {
-                label,
-                blocked,
-                profile,
-            }) = footer
-            else {
-                return;
-            };
             // one row: a right-to-left layout on its own would centre in all the height left
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let r = theme::solid(ui, blocked.is_none(), Tone::Primary, "", label);
+                    let r =
+                        theme::solid(ui, blocked.is_none(), Tone::Primary, "", "Add Connection");
                     if let Some(why) = &blocked {
                         r.on_disabled_hover_text(why);
                     } else if r.clicked() {
-                        added = profile;
+                        added = nc.profile().ok();
                     }
                     close |= theme::button(ui, true, "", "Cancel").clicked();
                 });
@@ -743,10 +711,11 @@ impl App {
     /// The connect error, with a button to the field when it's a missing value, then save and share errors.
     fn error_banners(&mut self, ui: &mut Ui) {
         if let Some(e) = self.error.clone() {
-            let fix = Diag::parse(&e)
-                .and_then(|d| d.fix())
-                .filter(|_| !self.busy());
-            let act = theme::error_banner(ui, &e, fix.map(Fix::button), true);
+            let fix = match e {
+                ConnectError::Missing(fix) if !self.busy() => Some(fix),
+                _ => None,
+            };
+            let act = theme::error_banner(ui, &e.to_string(), fix.map(Fix::button), true);
             if act.dismiss {
                 self.error = None;
             }
@@ -773,7 +742,7 @@ impl App {
         match fix {
             Fix::Gateway => form::field_id(&(owner, Field::Gateway)),
             Fix::Psk => secret_id(&owner, "psk"),
-            Fix::Credentials if p.fortigate().is_some_and(|f| f.auth.username.is_none()) => {
+            Fix::Credentials if p.fortigate.auth.username.is_none() => {
                 form::field_id(&(owner, Field::Username))
             }
             Fix::Credentials => secret_id(&owner, "password"),
@@ -794,12 +763,12 @@ impl App {
             p.gateway_text(),
             p.description.to_string(),
         );
-        let (kind, auth) = (p.vpn.kind(), p.sign_in());
+        let auth = p.sign_in();
         let state = match (self.state, self.since) {
             (State::Connected, Some(since)) => {
                 format!("Connected · {}", duration(since.elapsed().as_secs()))
             }
-            (s, _) => s.label(kind).to_string(),
+            (s, _) => s.label().to_string(),
         };
         let kind = match self.state {
             State::Idle => PillKind::Idle,
@@ -1058,16 +1027,15 @@ impl App {
                 );
             });
         } else if self.state == State::Authenticating
-            && let p = &self.cfg.profiles[self.profile_connected]
-            && let Some(f) = p.fortigate()
             && self
                 .connect_started
                 .is_some_and(|at| at.elapsed().as_secs() >= 5)
         {
+            let p = &self.cfg.profiles[self.profile_connected];
             let msg = format!(
                 "No answer from {}:{} yet. The SSO port may be wrong.",
                 p.gateway_text(),
-                f.sso.port
+                p.fortigate.sso.port
             );
             theme::banner(ui, BannerKind::Warning, icon::HOURGLASS, |ui| {
                 ui.label(RichText::new(msg).color(t.text));
@@ -1184,38 +1152,39 @@ impl App {
         let i = self.cfg.selected;
         let (fix, scroll) = (self.fix_focus, std::mem::take(&mut self.fix_scroll));
         let drafts = &mut self.drafts;
-        let Profile { id, psk, vpn, .. } = &mut self.cfg.profiles[i];
+        let Profile {
+            id,
+            psk,
+            fortigate: f,
+            ..
+        } = &mut self.cfg.profiles[i];
         let owner = DraftOwner::Profile(id.clone());
         let keyring_warning = self.keyring_warning.as_deref();
-        match vpn {
-            Vpn::FortiGate(f) => {
-                let mut choose_ca = false;
-                connection_card(
-                    ui,
-                    drafts,
-                    &owner,
-                    f,
-                    psk,
-                    keyring_warning,
-                    fix,
-                    scroll,
-                    &mut choose_ca,
-                );
-                if choose_ca {
-                    self.file_dialog.open(Pick::Ca(id.clone()), ui.ctx());
-                }
-                let mut choose = None;
-                sign_in_card(ui, drafts, &owner, f, fix, scroll, &mut choose);
-                if let Some(pick) = choose {
-                    self.file_dialog.open(pick(id.clone()), ui.ctx());
-                }
-                ui.horizontal(|ui| {
-                    ui.add_space(2.0);
-                    theme::eyebrow(ui, "Advanced");
-                });
-                advanced_cards(ui, drafts, &owner, f);
-            }
+        let mut choose_ca = false;
+        connection_card(
+            ui,
+            drafts,
+            &owner,
+            f,
+            psk,
+            keyring_warning,
+            fix,
+            scroll,
+            &mut choose_ca,
+        );
+        if choose_ca {
+            self.file_dialog.open(Pick::Ca(id.clone()), ui.ctx());
         }
+        let mut choose = None;
+        sign_in_card(ui, drafts, &owner, f, fix, scroll, &mut choose);
+        if let Some(pick) = choose {
+            self.file_dialog.open(pick(id.clone()), ui.ctx());
+        }
+        ui.horizontal(|ui| {
+            ui.add_space(2.0);
+            theme::eyebrow(ui, "Advanced");
+        });
+        advanced_cards(ui, drafts, &owner, f);
     }
 
     fn settings_page(&mut self, ui: &mut Ui) {
@@ -1333,65 +1302,7 @@ impl App {
     }
 }
 
-/// One connection type in the New Connection list: icon, name, protocol and sign-in, and "Not installed" when its
-/// VPN engine is missing.
-fn kind_row(ui: &mut Ui, kind: Kind, selected: bool, missing: bool) -> egui::Response {
-    let t = theme::tokens(ui);
-    let bg = ui.painter().add(egui::Shape::Noop);
-    let inner = egui::Frame::new()
-        .inner_margin(Margin::symmetric(10, 8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_top(|ui| {
-                let icon = match kind {
-                    Kind::FortiGateIkev2 => icon::SHIELD,
-                };
-                ui.label(theme::glyph(ui, icon, 18.0, t.secondary));
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    let line = |ui: &mut Ui, text: RichText| {
-                        ui.add(egui::Label::new(text).selectable(false).wrap());
-                    };
-                    line(ui, theme::title(ui, kind.name(), 14.0));
-                    line(ui, theme::weak(ui, kind.summary()));
-                    if missing {
-                        line(
-                            ui,
-                            RichText::new("Not installed")
-                                .size(theme::SMALL)
-                                .color(t.warning),
-                        );
-                    }
-                });
-            });
-        });
-    let r = ui.interact(
-        inner.response.rect,
-        ui.scope_id().with(("connection type", kind.name())),
-        Sense::click(),
-    );
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, kind.name()));
-    let fill = if selected {
-        t.selected
-    } else if r.hovered() {
-        t.hover
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter()
-        .set(bg, egui::Shape::rect_filled(r.rect, 8, fill));
-    if r.has_focus() {
-        ui.painter().rect_stroke(
-            r.rect,
-            8,
-            Stroke::new(2.0, t.focus),
-            egui::StrokeKind::Inside,
-        );
-    }
-    r
-}
-
-/// The note on a type whose VPN engine isn't installed: what's missing and how to install it.
+/// The note when the VPN engine isn't installed: what's missing and how to install it.
 fn missing_note(ui: &mut Ui, missing: Option<&str>) {
     let Some(d) = missing.and_then(Diag::parse) else {
         return;
@@ -1417,16 +1328,8 @@ fn line_edit(ui: &mut Ui, text: &mut String, hint: &str, label: &str) -> egui::R
     theme::labelled(r, label)
 }
 
-/// What a New Connection form puts in the dialog's footer: its button, why it can't be clicked, and the connection
-/// it adds.
-struct Footer {
-    label: &'static str,
-    blocked: Option<String>,
-    profile: Option<Profile>,
-}
-
-/// New Connection, FortiGate: name and gateway; the rest is set in the editor afterwards.
-fn fortigate_form(ui: &mut Ui, nc: &mut NewConnection) -> Footer {
+/// New Connection's fields. Returns why the connection can't be added.
+fn new_connection_form(ui: &mut Ui, nc: &mut NewConnection) -> Option<String> {
     let t = theme::tokens(ui);
     ui.add(
         egui::Label::new(
@@ -1435,8 +1338,7 @@ fn fortigate_form(ui: &mut Ui, nc: &mut NewConnection) -> Footer {
         )
         .wrap(),
     );
-    let missing = nc.missing(Kind::FortiGateIkev2).map(str::to_owned);
-    missing_note(ui, missing.as_deref());
+    missing_note(ui, nc.missing.as_deref());
     let name_error = nc.name.parse::<crate::net::ProfileName>().err();
     form::column(ui, WIDE, Field::Name.label(), |ui| {
         (
@@ -1465,14 +1367,8 @@ fn fortigate_form(ui: &mut Ui, nc: &mut NewConnection) -> Footer {
             )
         },
     );
-    let blocked = nc
-        .blocked(Kind::FortiGateIkev2)
-        .or_else(|| (name_error.is_some() || gateway_error.is_some()).then(|| FIX_FIRST.into()));
-    Footer {
-        label: "Add Connection",
-        blocked,
-        profile: nc.fortigate().ok(),
-    }
+    nc.blocked()
+        .or_else(|| (name_error.is_some() || gateway_error.is_some()).then(|| FIX_FIRST.into()))
 }
 
 /// The width of one of two fields side by side.
@@ -1805,20 +1701,11 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
     let tcp = p.ike.transport == Transport::Tcp;
     let tcp_500 = tcp && p.ike.tcp_port.get() == 500;
     let port_field = if tcp { Field::TcpPort } else { Field::IkePort };
-    let vpn_marked = has(drafts, &[port_field, Field::BackupGateways]) || tcp_500;
-    let backups = match p.backup_gateways.len() {
-        0 => String::new(),
-        1 => " · 1 backup gateway".into(),
-        n => format!(" · {n} backup gateways"),
-    };
+    let vpn_marked = has(drafts, &[port_field]) || tcp_500;
     theme::fold_card(
         ui,
         "VPN Settings",
-        &format!(
-            "IKEv2 · {} port {}{backups}",
-            p.ike.transport,
-            p.contact_port()
-        ),
+        &format!("IKEv2 · {} port {}", p.ike.transport, p.contact_port()),
         vpn_marked,
         |ui| {
             ui.label(theme::weak(ui, "IKE version 2, addresses by Mode Config"));
@@ -1860,38 +1747,6 @@ fn advanced_cards(ui: &mut Ui, drafts: &mut Drafts, owner: &DraftOwner, p: &mut 
                     },
                 );
             }
-            ui.label(theme::caption(ui, Field::BackupGateways.label()));
-            form::text_field(
-                ui,
-                drafts,
-                key(Field::BackupGateways),
-                &mut p.backup_gateways,
-                Look {
-                    multiline: true,
-                    width: Some(320.0),
-                    monospace: true,
-                    ..Look::hint("vpn2.example.com")
-                },
-                |v| {
-                    v.iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                },
-                crate::net::Host::parse_list,
-            );
-            let backup_ip = p.gateway_auth.method == GatewayAuthMethod::Certificate
-                && p.gateway_auth.cert_name.is_none()
-                && p.backup_gateways
-                    .iter()
-                    .any(|g| matches!(g, crate::net::Host::Ip(_)));
-            form::slot(
-                ui,
-                drafts
-                    .error(&key(Field::BackupGateways))
-                    .or(backup_ip.then_some(config::CERT_NEEDS_NAME)),
-                "Other addresses of the same VPN, tried in this order when the one before doesn't answer. Same settings and keys.",
-            );
         },
     );
 

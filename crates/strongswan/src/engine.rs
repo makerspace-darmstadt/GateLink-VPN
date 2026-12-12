@@ -91,36 +91,16 @@ impl StrongswanEngine {
 
 impl Engine for StrongswanEngine {
     fn connect(&mut self, stop: &AtomicBool, log: &dyn Fn(String)) -> Result<Established, String> {
-        loop {
-            let e = match charon::connect(&mut self.vici, &self.params, stop, log) {
-                Ok(est) => return Ok(est),
-                Err(e) => e,
-            };
-            if stop.load(Ordering::SeqCst) {
-                // charon answers the given-up command on the old connection some time: ending the SA needs a
-                // new one. Without one, stopping charon ends it.
-                if e == crate::vici::STOPPED
-                    && let Ok(v) = Vici::connect(&charon::socket_path())
-                {
-                    self.vici = v;
-                }
-                return Err(e);
-            }
-            // another address of the same VPN, only when this one couldn't be reached at all
-            let next = self
-                .params
-                .next_backup()
-                .filter(|_| charon::unreachable(&e));
-            let Some(next) = next else {
-                return Err(e);
-            };
-            log(format!(
-                "no answer from {}, trying the backup gateway {}",
-                self.params.gateway, next.gateway
-            ));
-            charon::terminate(&mut self.vici);
-            self.params = next;
+        let r = charon::connect(&mut self.vici, &self.params, stop, log);
+        // charon answers a command that was given up some time, on the old connection: ending the SA needs a new
+        // one. Without one, stopping charon ends it.
+        if r.is_err()
+            && stop.load(Ordering::SeqCst)
+            && let Ok(v) = Vici::connect(&charon::socket_path())
+        {
+            self.vici = v;
         }
+        r
     }
 
     fn watch(&mut self) -> Result<(), String> {

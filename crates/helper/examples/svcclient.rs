@@ -53,7 +53,6 @@ mod imp {
             .unwrap_or_default();
         let v = json!({
             "gateway": need("FGT_GATEWAY")?,
-            "backup_gateways": [],
             "ike_port": if tcp { 4500 } else { 500 },
             "transport": if tcp { "tcp" } else { "udp" },
             "gateway_auth": {"Certificate": {"name": need("GW_CERT_NAME")?, "anchors": {"Pinned": [ca]}}},

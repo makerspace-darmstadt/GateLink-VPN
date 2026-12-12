@@ -15,7 +15,6 @@
 //!   GW_CERT_NAME (CN=<gateway>), GW_CA_FILE (system store)   certificate gateway authentication, the default
 //!   FGT_PSK                                   pre-shared key instead of a certificate
 //!   KEMS ("ml-kem-1024,ml-kem-768"; "" for classical), PROPOSAL (aes256gcm-prfsha384), PFS (1)
-//!   FGT_BACKUPS ("a,b")                       backup gateways, tried when the one before doesn't answer
 //!   PPK_ID, PPK_SECRET, PPK_REQUIRED (yes)    post-quantum pre-shared key (RFC 8784)
 //!   IPV6 (1)                                  ask for an IPv6 address and networks too
 //!   PING6_TARGET                              with PING_TARGET: also ping this IPv6 address through the tunnel
@@ -122,19 +121,8 @@ mod probe {
             }),
             _ => None,
         };
-        let backups = var("FGT_BACKUPS")
-            .map(|l| gatelinkvpn_core::net::Host::parse_list(&l))
-            .transpose()?
-            .unwrap_or_default()
-            .into_iter()
-            .map(|gateway| gatelinkvpn_core::protocol::BackupGateway {
-                gateway,
-                cert_name: None,
-            })
-            .collect();
         Ok(ConnParams {
             ppk,
-            backups,
             gateway,
             ike_port: match (var("FGT_IKE_PORT"), transport) {
                 (Some(p), _) => p.parse()?,

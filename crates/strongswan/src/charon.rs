@@ -15,7 +15,7 @@ use gatelinkvpn_core::net::{
     self, DhGroup, Host, IfName, Ipv4Net, Ipv6Net, Kem, LocalId, Port, Proposal, Secret,
 };
 use gatelinkvpn_core::protocol::{
-    BackendRequest, BackupGateway, ClientAuth, GatewayAuth, PpkRequest, TrustAnchors,
+    BackendRequest, ClientAuth, GatewayAuth, PpkRequest, TrustAnchors,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -339,9 +339,8 @@ pub fn resolvconf_target() -> Option<PathBuf> {
 
 /// The private strongswan.conf. No secrets: those go over VICI.
 /// With `dns_name` (see `resolvconf_name`), the resolve plugin asks the gateway for DNS servers and hands them to the
-/// system's resolvconf(8) under that name; it removes them again when the SA goes down. `iface` is the setting since
-/// strongSwan 5.9.9, older versions use `iface_prefix` plus the server address. Without a resolvconf the plugin would
-/// write `file` instead, so that points into our run directory, never at /etc/resolv.conf.
+/// system's resolvconf(8) under that name; it removes them again when the SA goes down. Without a resolvconf the
+/// plugin would write `file` instead, so that points into our run directory, never at /etc/resolv.conf.
 ///
 /// The settings section is named after the daemon: `charon-systemd` reads its own, the plain `charon` reads `charon`.
 pub fn config(binary: &str, keepalive_s: u32, verbose: bool, dns_name: Option<&str>) -> String {
@@ -393,7 +392,7 @@ pub fn config_for(
     if let Some(n) = dns_name {
         plugins.push_str(" resolve ");
         resolve = format!(
-            "        resolve {{\n            file = {run}/resolv.conf\n            resolvconf {{\n                iface = {n}\n                iface_prefix = {n}.\n            }}\n        }}\n"
+            "        resolve {{\n            file = {run}/resolv.conf\n            resolvconf {{\n                iface = {n}\n            }}\n        }}\n"
         );
     }
     format!(
@@ -670,8 +669,6 @@ pub fn check_plugins_for(v: &mut Vici, dns: bool, transport: Transport) -> Resul
 #[derive(Clone, Debug)]
 pub struct ConnParams {
     pub gateway: Host,
-    /// tried in this order when the gateway before doesn't answer
-    pub backups: Vec<BackupGateway>,
     pub ike_port: Port,
     pub transport: Transport,
     pub ike_proposals: Vec1<Proposal>,
@@ -689,27 +686,11 @@ pub struct ConnParams {
 }
 
 impl ConnParams {
-    /// These settings for the next backup gateway, which leaves the list; None when there is none left.
-    pub fn next_backup(&self) -> Option<ConnParams> {
-        let mut p = self.clone();
-        if p.backups.is_empty() {
-            return None;
-        }
-        let b = p.backups.remove(0);
-        p.gateway = b.gateway;
-        if let (GatewayAuth::Certificate { name, .. }, Some(n)) = (&mut p.gateway_auth, b.cert_name)
-        {
-            *name = n;
-        }
-        Some(p)
-    }
-
     /// The connection `r` asks for; Err when it needs a pre-shared key and has none.
     pub fn from_request(r: &BackendRequest) -> Result<Self, String> {
         r.check()?;
         Ok(ConnParams {
             gateway: r.gateway.clone(),
-            backups: r.backup_gateways.clone(),
             ike_port: r.ike_port,
             transport: r.transport,
             ike_proposals: r.ike_proposals.clone(),
@@ -1004,24 +985,13 @@ pub fn explain(log: &[String]) -> String {
     explain_with(log, false, false)
 }
 
-const NO_ANSWER: &str = "no answer from the gateway";
-const NO_ADDRESS: &str = "the gateway's address wasn't found";
-
-/// Whether `error` (from `connect`) says the gateway couldn't be reached at all, so another address of the same VPN
-/// is worth a try. A gateway that answered and refused is not: its backups would refuse too.
-pub fn unreachable(error: &str) -> bool {
-    [NO_ANSWER, NO_ADDRESS]
-        .iter()
-        .any(|h| error.starts_with(&format!("error: {h}\n")))
-}
-
 /// `explain` for a connection that uses a post-quantum pre-shared key when `ppk`: the gateway names no reason when
 /// it refuses a login, so the key is one more thing that may be wrong.
 pub fn explain_with(log: &[String], ppk: bool, cert: bool) -> String {
     let has = |s: &str| log.iter().any(|l| l.contains(s));
     let (headline, note, help) = if has("initiate aborted") {
         (
-            NO_ADDRESS,
+            "the gateway's address wasn't found",
             "its name can't be resolved",
             "check Connection → Remote Gateway and the network connection",
         )
@@ -1132,7 +1102,7 @@ pub fn explain_with(log: &[String], ppk: bool, cert: bool) -> String {
         )
     } else if has("giving up after") || has("retransmit") {
         (
-            NO_ANSWER,
+            "no answer from the gateway",
             "nothing came back on the IKE port",
             "check the Remote Gateway, and the transport and port under Advanced → VPN Settings",
         )
@@ -1254,7 +1224,7 @@ pub fn connect(
             stop,
             &mut |_, _| {},
         );
-        if matches!(&st, Err(e) if e == crate::vici::STOPPED) {
+        if stop() {
             return Err(crate::vici::STOPPED.into());
         }
         if matches!(st, Ok(Status { success: true, .. })) {
@@ -1479,7 +1449,6 @@ mod tests {
         use vec1::vec1;
         ConnParams {
             gateway: "vpn.example.com".parse().unwrap(),
-            backups: vec![],
             ike_port: Port::new(500).unwrap(),
             transport: Transport::Udp,
             ike_proposals: vec1!["aes128-sha1".parse().unwrap()],
@@ -1624,8 +1593,8 @@ mod tests {
             e.contains("stopped answering when the sign-in began"),
             "{e}"
         );
-        assert!(!unreachable(&e), "its backups would do the same");
-        assert!(unreachable(&explain(&silent[1..])), "no answer at all");
+        let e = explain(&silent[1..]);
+        assert!(e.contains("no answer from the gateway"), "{e}");
         let first = [
             silent[0].clone(),
             "retransmit 1 of request with message ID 0".into(),
@@ -1813,11 +1782,8 @@ mod tests {
             false,
             Some("lo.gatelinkvpn0"),
         );
-        // iface for strongSwan >= 5.9.9, iface_prefix (prefix + server address) for older versions
         assert!(
-            c.contains(" resolve ")
-                && c.contains("iface = lo.gatelinkvpn0")
-                && c.contains("iface_prefix = lo.gatelinkvpn0."),
+            c.contains(" resolve ") && c.contains("iface = lo.gatelinkvpn0\n"),
             "{c}"
         );
         // without any resolvconf, the resolve plugin would rewrite this file instead: never /etc/resolv.conf
@@ -1881,54 +1847,6 @@ mod tests {
             e.contains("the gateway doesn't use the post-quantum pre-shared key"),
             "{e}"
         );
-    }
-
-    #[test]
-    fn backups_are_tried_only_when_the_gateway_is_unreachable() {
-        let e = |l: &str| explain(&[l.to_string()]);
-        assert!(unreachable(&e("giving up after 3 retransmits")));
-        assert!(unreachable(&e(
-            "unable to resolve vpn.example.com, initiate aborted"
-        )));
-        assert!(!unreachable(&e(
-            "received AUTHENTICATION_FAILED notify error"
-        )));
-        assert!(!unreachable(&e("received NO_PROPOSAL_CHOSEN notify error")));
-        assert!(!unreachable(&e("something else")));
-
-        let mut p = params();
-        assert!(p.next_backup().is_none());
-        p.gateway_auth = GatewayAuth::Certificate {
-            name: "CN=vpn.example.com".parse().unwrap(),
-            anchors: TrustAnchors::System,
-        };
-        p.backups = vec![
-            BackupGateway {
-                gateway: "vpn2.example.com".parse().unwrap(),
-                cert_name: Some("CN=vpn2.example.com".parse().unwrap()),
-            },
-            BackupGateway {
-                gateway: "192.0.2.9".parse().unwrap(),
-                cert_name: None,
-            },
-        ];
-        let name = |p: &ConnParams| match &p.gateway_auth {
-            GatewayAuth::Certificate { name, .. } => name.to_string(),
-            GatewayAuth::Psk => String::new(),
-        };
-        let b = p.next_backup().unwrap();
-        assert_eq!(
-            (b.gateway.to_string(), name(&b), b.backups.len()),
-            ("vpn2.example.com".into(), "CN=vpn2.example.com".into(), 1)
-        );
-        let c = b.next_backup().unwrap();
-        assert_eq!(c.gateway.to_string(), "192.0.2.9");
-        assert_eq!(
-            name(&c),
-            "CN=vpn2.example.com",
-            "no name of its own: the one before stays"
-        );
-        assert!(c.next_backup().is_none());
     }
 
     #[test]

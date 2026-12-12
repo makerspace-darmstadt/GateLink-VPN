@@ -218,7 +218,8 @@ impl Status {
     }
 }
 
-/// The error of a request that was given up because the session is being stopped.
+/// The error of a request that was given up because the session is being stopped. Only text for the log: callers
+/// that have to know ask the stop flag itself.
 pub const STOPPED: &str = "stopped while waiting for charon";
 /// How often a request that can be given up looks whether it should.
 const STOP_CHECK: Duration = Duration::from_millis(200);

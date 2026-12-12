@@ -9,7 +9,7 @@
  * hands ESP packets to the socket without a marker, so this code only frames. It needs kernel-libipsec: the
  * kernel's own ESP never passes through charon's socket. The connection's remote port is the TCP port (not 500).
  *
- * One gateway at a time: the stream is opened by the first packet to send and reopened by the next one after it
+ * One gateway: the stream is opened by the first packet to send and reopened by the next one after it
  * broke; IKE's retransmits and DPD decide when the peer is gone. NAT keepalives are dropped (TCP keepalive
  * replaces them).
  *
@@ -255,12 +255,6 @@ METHOD(socket_t, sender, status_t,
 	DESTROY_IF(this->me);
 	this->me = packet->get_source(packet);
 	this->me = this->me->clone(this->me);
-	if (this->fd != -1 && !dst->equals(dst, this->other))
-	{	/* one gateway at a time: a packet for another one moves the stream there */
-		DBG1(DBG_NET, "tcpencap: leaving %#H for %#H", this->other, dst);
-		close(this->fd);
-		this->fd = -1;
-	}
 	if (this->fd != -1 || open_stream(this, dst))
 	{
 		if (this->local && this->me->is_anyaddr(this->me))

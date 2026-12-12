@@ -21,6 +21,7 @@ mod app_tests;
 use eframe::egui::{self, RichText};
 use form::{DraftOwner, Field};
 use gatelinkvpn_core::config::*;
+use gatelinkvpn_core::diag::ConnectError;
 use gatelinkvpn_core::engine::HelperLauncher;
 use gatelinkvpn_core::net::{ClientUid, IfName, Ipv4Net, ProfileName};
 use gatelinkvpn_core::protocol::BackendEvent;
@@ -102,17 +103,12 @@ enum State {
 }
 
 impl State {
-    /// For a connection of type `kind`: what it is negotiating differs.
-    fn label(self, kind: Kind) -> &'static str {
+    fn label(self) -> &'static str {
         match self {
             State::Idle => "Disconnected",
-            State::Authenticating => match kind {
-                Kind::FortiGateIkev2 => "Waiting for SSO login in your browser…",
-            },
+            State::Authenticating => "Waiting for SSO login in your browser…",
             State::Elevating => "Waiting for root authorization…",
-            State::Negotiating => match kind {
-                Kind::FortiGateIkev2 => "Negotiating IKEv2…",
-            },
+            State::Negotiating => "Negotiating IKEv2…",
             State::Connected => "Connected",
             State::Disconnecting => "Disconnecting…",
         }
@@ -192,7 +188,7 @@ struct App {
     tx: Sender<Event>,
     rx: Receiver<Event>,
     log: Vec<String>,
-    error: Option<String>,
+    error: Option<ConnectError>,
     info: TunnelInfo,
     /// the account each connection last signed in with over SSO
     sso_users: SsoUsers,
@@ -237,13 +233,11 @@ struct App {
     tray: Option<tray::Tray>,
 }
 
-/// The open New Connection dialog: a list of connection types, and the selected type's first settings.
+/// The open New Connection dialog: the connection's first settings.
 struct NewConnection {
-    kind: Kind,
-    /// why each type can't connect on this system (`HelperLauncher::missing_engine`), in `Kind::ALL` order; checked
-    /// when the dialog opened
-    missing: [Option<String>; Kind::ALL.len()],
-    /// FortiGate: what's typed
+    /// why this system can't connect (`HelperLauncher::missing_engine`); checked when the dialog opened
+    missing: Option<String>,
+    /// what's typed
     name: String,
     gateway: String,
 }
@@ -251,26 +245,22 @@ struct NewConnection {
 impl NewConnection {
     fn open(launcher: &dyn HelperLauncher) -> Self {
         Self {
-            kind: Kind::ALL[0],
-            missing: Kind::ALL.map(|_| launcher.missing_engine()),
+            missing: launcher.missing_engine(),
             name: ProfileName::default().to_string(),
             gateway: String::new(),
         }
     }
 
-    fn missing(&self, kind: Kind) -> Option<&str> {
-        self.missing[kind as usize].as_deref()
-    }
-
-    /// Why a connection of `kind` can't be added here: its engine's missing, as a sentence.
-    fn blocked(&self, kind: Kind) -> Option<String> {
-        self.missing(kind)
+    /// Why a connection can't be added here: the VPN engine's missing, as a sentence.
+    fn blocked(&self) -> Option<String> {
+        self.missing
+            .as_deref()
             .and_then(diag::Diag::parse)
             .map(|d| diag::sentence(&d.headline))
     }
 
-    /// The FortiGate connection typed in, or why it can't be added.
-    fn fortigate(&self) -> Result<Profile, String> {
+    /// The connection typed in, or why it can't be added.
+    fn profile(&self) -> Result<Profile, String> {
         let name = self.name.parse::<ProfileName>()?;
         let gateway = match self.gateway.trim() {
             "" => None,
@@ -278,10 +268,11 @@ impl NewConnection {
         };
         Ok(Profile {
             name,
-            ..Profile::new(Vpn::FortiGate(FortiGate {
+            fortigate: FortiGate {
                 gateway,
                 ..FortiGate::default()
-            }))
+            },
+            ..Profile::default()
         })
     }
 }
@@ -363,12 +354,9 @@ impl App {
         app
     }
 
-    /// Changed settings, text in a field that doesn't parse (valid text is already in `cfg`), or a profile file in an
-    /// older format.
+    /// Changed settings, or text in a field that doesn't parse (valid text is already in `cfg`).
     fn unsaved(&self) -> bool {
-        !self.cfg.settings_eq(&self.saved)
-            || !self.draft_problems().is_empty()
-            || !self.cfg.outdated.is_empty()
+        !self.cfg.settings_eq(&self.saved) || !self.draft_problems().is_empty()
     }
 
     /// Text that doesn't parse, in fields that are in use (see `Field::in_use`).
@@ -452,7 +440,6 @@ impl App {
         }
         self.save_error = None;
         self.share_error = None; // the file it was about may have changed
-        self.cfg.outdated.clear(); // rewritten
         match self.keyring.as_deref() {
             Some(store) => {
                 let ops = keyring::plan(&self.saved, &self.cfg);
@@ -655,8 +642,7 @@ impl App {
                 // the key of the certificate file the connection has
                 let profile = self.cfg.profiles.iter().find(|p| &p.id == id);
                 let cert = profile
-                    .and_then(|p| p.fortigate())
-                    .and_then(|f| f.auth.cert_file.as_ref())
+                    .and_then(|p| p.fortigate.auth.cert_file.as_ref())
                     .map(|c| c.as_path().to_path_buf());
                 return match cert {
                     Some(cert) => {
@@ -669,8 +655,8 @@ impl App {
         };
         let chosen = file.to_string_lossy().parse::<net::FilePath>();
         let profile = self.cfg.profiles.iter_mut().find(|p| &p.id == id);
-        if let (Ok(path), Some(Vpn::FortiGate(f))) = (chosen, profile.map(|p| &mut p.vpn)) {
-            f.gateway_auth.ca_file = Some(path);
+        if let (Ok(path), Some(p)) = (chosen, profile) {
+            p.fortigate.gateway_auth.ca_file = Some(path);
         }
     }
 
@@ -686,9 +672,8 @@ impl App {
                 let path = |f: &Path| f.to_string_lossy().parse::<net::FilePath>();
                 let profile = self.cfg.profiles.iter_mut().find(|p| p.id == job.id);
                 let key = job.key_file.as_deref().map(path).transpose();
-                if let (Ok(cert), Ok(key), Some(Vpn::FortiGate(f))) =
-                    (path(&job.file), key, profile.map(|p| &mut p.vpn))
-                {
+                if let (Ok(cert), Ok(key), Some(p)) = (path(&job.file), key, profile) {
+                    let f = &mut p.fortigate;
                     f.auth.cert_file = Some(cert);
                     f.auth.key_file = key;
                     zeroize::Zeroize::zeroize(&mut f.auth.cert_passphrase);
@@ -780,7 +765,7 @@ impl App {
             p.gateway_text()
         ));
         // without SSO there is no browser step: go straight to the root prompt
-        self.state = if p.fortigate().is_none_or(|f| f.sso.enabled) {
+        self.state = if p.fortigate.sso.enabled {
             State::Authenticating
         } else {
             State::Elevating
@@ -812,7 +797,7 @@ impl App {
             self.cfg.selected
         }];
         tray::Status {
-            line: format!("{}: {}", p.name, self.state.label(p.vpn.kind())),
+            line: format!("{}: {}", p.name, self.state.label()),
             action: match self.state {
                 State::Idle => format!("Connect {}", p.name),
                 State::Connected => "Disconnect".into(),
@@ -861,7 +846,7 @@ impl App {
                 Event::Error(e) => {
                     self.push_log(format!("ERROR: {e}"));
                     if self.error.is_none() {
-                        self.error = Some(connect_error(e));
+                        self.error = Some(shown(e));
                     }
                 }
                 Event::Finished => {
@@ -926,7 +911,7 @@ impl App {
             }
             BackendEvent::Disconnecting => self.state = State::Disconnecting,
             // the backend logged it already
-            BackendEvent::Error { message } => self.error = Some(connect_error(message)),
+            BackendEvent::Error { message } => self.error = Some(shown(message.into())),
             // nothing to show: the state already says it, or Finished follows
             BackendEvent::SamlStart
             | BackendEvent::Established { .. }
@@ -974,17 +959,16 @@ fn interface_bytes(ifname: &IfName) -> Option<(u64, u64)> {
     }
 }
 
-/// A connect error as the app shows errors (see `diag`): messages that aren't in that form yet become its note.
-fn connect_error(message: String) -> String {
-    if message.starts_with("error: ") {
-        message
-    } else {
-        diag(
+/// A connect error as the app shows errors (see `diag`): text that isn't in that form yet becomes its note.
+fn shown(e: ConnectError) -> ConnectError {
+    match e {
+        ConnectError::Other(text) if !text.starts_with("error: ") => ConnectError::Other(diag(
             "error",
             "couldn't connect",
-            &message,
+            &text,
             "the log has the details",
-        )
+        )),
+        e => e,
     }
 }
 

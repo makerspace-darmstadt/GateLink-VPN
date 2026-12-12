@@ -25,7 +25,6 @@ pub enum Field {
     Name,
     Description,
     Gateway,
-    BackupGateways,
     Username,
     SsoPort,
     IkePort,
@@ -46,7 +45,6 @@ impl Field {
             Field::Name => "Connection Name",
             Field::Description => "Description",
             Field::Gateway => "Remote Gateway",
-            Field::BackupGateways => "Backup Gateways",
             Field::Username => "Username",
             Field::SsoPort => "SSO Port",
             Field::IkePort => "IKE UDP Port",
@@ -65,19 +63,7 @@ impl Field {
     /// username while SSO is on, custom routes outside Custom routing) blocks nothing; it's kept, and counts again once
     /// the mode uses the field.
     pub fn in_use(self, p: &Profile) -> bool {
-        let Some(f) = p.fortigate() else {
-            return !matches!(
-                self,
-                Field::Username
-                    | Field::SsoPort
-                    | Field::CustomRoutes
-                    | Field::DnsServers
-                    | Field::DnsDomains
-                    | Field::TcpPort
-                    | Field::PpkId
-                    | Field::BackupGateways
-            );
-        };
+        let f = &p.fortigate;
         match self {
             Field::Username => !f.sso.enabled && f.auth.mode == UserAuth::Eap,
             Field::SsoPort => f.sso.enabled,

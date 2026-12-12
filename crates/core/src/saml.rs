@@ -8,7 +8,7 @@
 //!   -> FortiGate redirects the browser to http://127.0.0.1:<p>/?...tokenid=<T>&...&username=<U>
 //! ```
 
-use crate::tls::Answer;
+use crate::tls::{Answer, PostError};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -124,20 +124,31 @@ pub struct SamlParams {
     pub timeout: Duration,
 }
 
-fn port_error(p: &SamlParams, cause: &str) -> String {
-    let help = if cause.contains("UnknownIssuer") {
-        "the FortiGate's certificate can't be traced to a trusted CA. Often the FortiGate sends only its own certificate: its administrator has to install the whole chain, with the intermediate CA's certificate. Or turn off \"Verify the server certificate on the SSO port\""
-    } else if cause.contains("invalid peer certificate") {
-        "the FortiGate's certificate isn't trusted by this system: ask your IT department for a trusted certificate, or turn off \"Verify the server certificate on the SSO port\""
-    } else {
-        "check the SSO port (FortiGate `auth-ike-saml-port`)"
-    };
+const CHECK_PORT: &str = "check the SSO port (FortiGate `auth-ike-saml-port`)";
+
+fn port_error(p: &SamlParams, cause: &str, help: &str) -> String {
     crate::diag(
         "error",
         &format!("no SSO login page at {}:{}", p.gateway, p.port),
         cause,
         help,
     )
+}
+
+/// What to do about a request to the SSO port that failed. A certificate that isn't accepted is the FortiGate's to
+/// put right.
+fn post_help(e: &PostError) -> &'static str {
+    match e {
+        PostError::Certificate(rustls::CertificateError::UnknownIssuer) => {
+            "the FortiGate's certificate can't be traced to a trusted CA. Often the FortiGate sends only its own \
+             certificate: ask its administrator to install the whole chain, with the intermediate CA's certificate"
+        }
+        PostError::Certificate(_) => {
+            "the FortiGate's certificate isn't trusted by this system: ask its administrator for a trusted \
+             certificate"
+        }
+        PostError::Other(_) => CHECK_PORT,
+    }
 }
 
 /// Why waiting for a background request ended without its answer.
@@ -226,8 +237,14 @@ pub fn login(
     });
     let answer = match answer {
         Err(Waited::Cancelled) => return Err("cancelled".into()),
-        Err(Waited::Gone) => return Err(port_error(p, "the request ended without an answer")),
-        Ok(r) => r.map_err(|e| port_error(p, &e))?,
+        Err(Waited::Gone) => {
+            return Err(port_error(
+                p,
+                "the request ended without an answer",
+                CHECK_PORT,
+            ));
+        }
+        Ok(r) => r.map_err(|e| port_error(p, &e.to_string(), post_help(&e)))?,
     };
     let start = start_from_answer(&answer).ok_or_else(|| {
         port_error(
@@ -236,13 +253,14 @@ pub fn login(
                 "the answer isn't a FortiGate SSO redirect (HTTP status {})",
                 answer.status
             ),
+            CHECK_PORT,
         )
     })?;
     let url = match start.starts_with('/') {
         true => format!("https://{}:{}{start}", p.gateway, p.port),
         false => start.to_owned(),
     };
-    let url = browser_url(&url).map_err(|e| port_error(p, &e))?;
+    let url = browser_url(&url).map_err(|e| port_error(p, &e, CHECK_PORT))?;
     log(format!("SAML: login page: {url}"));
     on_url(&url);
     if p.open_browser {
@@ -462,18 +480,20 @@ mod tests {
     }
 
     #[test]
-    fn an_incomplete_certificate_chain_names_the_administrators_part() {
-        // rustls' text for a certificate whose issuer isn't in the chain the server sent
-        let e = port_error(
-            &params(9443),
-            "TLS: invalid peer certificate: UnknownIssuer",
-        );
-        assert!(e.contains("install the whole chain"), "{e}");
-        let e = port_error(&params(9443), "TLS: invalid peer certificate: Expired");
+    fn a_certificate_that_isnt_accepted_is_the_administrators_to_put_right() {
+        use rustls::CertificateError::{Expired, UnknownIssuer};
+        // a certificate whose issuer isn't in the chain the server sent
+        let chain = post_help(&PostError::Certificate(UnknownIssuer));
+        assert!(chain.contains("install the whole chain"), "{chain}");
+        let other = post_help(&PostError::Certificate(Expired));
         assert!(
-            !e.contains("whole chain") && e.contains("isn't trusted"),
-            "{e}"
+            !other.contains("whole chain") && other.contains("isn't trusted"),
+            "{other}"
         );
+        for help in [chain, other] {
+            assert!(!help.contains("turn off"), "the check stays on: {help}");
+        }
+        assert_eq!(post_help(&PostError::Other("refused".into())), CHECK_PORT);
     }
 
     #[test]

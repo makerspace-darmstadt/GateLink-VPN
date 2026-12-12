@@ -230,9 +230,6 @@ impl Routes {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BackendRequest {
     pub gateway: Host,
-    /// tried in this order when the gateway before doesn't answer
-    #[serde(default)]
-    pub backup_gateways: Vec<BackupGateway>,
     /// the port to reach the gateway's IKE on with `transport`
     pub ike_port: Port,
     #[serde(default)]
@@ -270,14 +267,6 @@ pub struct BackendRequest {
     #[serde(default)]
     pub ppk: Option<PpkRequest>,
     pub verbose: bool,
-}
-
-/// Another address of the same VPN, for when the gateway doesn't answer.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct BackupGateway {
-    pub gateway: Host,
-    /// the subject of this gateway's certificate; None: as the first gateway's, or no certificate is used
-    pub cert_name: Option<CertName>,
 }
 
 /// The post-quantum pre-shared key of a connection.
@@ -332,26 +321,9 @@ impl BackendRequest {
         self.gateway_auth == GatewayAuth::Psk || self.auth == ClientAuth::PskOnly
     }
 
-    /// Keep only gateway number `i` (0: the first, then the backups): what was signed in to, such as an SSO token,
-    /// is good for that gateway alone. An `i` past the list keeps the first.
-    pub fn use_only(&mut self, i: usize) {
-        let backups = std::mem::take(&mut self.backup_gateways);
-        if let Some(b) = i.checked_sub(1).and_then(|n| backups.into_iter().nth(n)) {
-            self.gateway = b.gateway;
-            if let (GatewayAuth::Certificate { name, .. }, Some(n)) =
-                (&mut self.gateway_auth, b.cert_name)
-            {
-                *name = n;
-            }
-        }
-    }
-
     /// What the types alone can't rule out: a pre-shared key that's needed and missing, and a client certificate
     /// for a gateway that shows none (FortiOS has one `authmethod` for both sides).
     pub fn check(&self) -> Result<(), String> {
-        if self.backup_gateways.len() > Host::MAX_BACKUPS {
-            return Err("the request names too many backup gateways".into());
-        }
         if self.needs_psk() && self.psk.is_none() {
             return Err("the request has no pre-shared key, and the connection needs one".into());
         }
@@ -394,7 +366,6 @@ pub fn sample_request() -> BackendRequest {
     use vec1::vec1;
     BackendRequest {
         gateway: "vpn.example.com".parse().unwrap(),
-        backup_gateways: vec![],
         ike_port: Port::new(500).unwrap(),
         transport: Transport::Udp,
         gateway_auth: GatewayAuth::Psk,

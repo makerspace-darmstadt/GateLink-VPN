@@ -84,14 +84,10 @@ enum KeyFound {
     None,
 }
 
-/// The private key in `data`: PEM (PKCS#8, PKCS#1 or SEC1) or DER.
+/// The private key in `data`: PEM (PKCS#8, PKCS#1 or SEC1), whatever text stands around it, or DER.
 fn find_key(data: &[u8]) -> KeyFound {
     let made = |kind, der| PrivateKey::new(kind, der).map_or(KeyFound::None, KeyFound::Plain);
-    if !data.starts_with(b"-----BEGIN") {
-        // which encoding it is can't be told reliably from the bytes: charon's "any" tries them all
-        return made(KeyKind::Any, data.to_vec());
-    }
-    let text = String::from_utf8_lossy(data);
+    let text = String::from_utf8_lossy(crate::tls::without_bom(data));
     if text.contains("Proc-Type: 4,ENCRYPTED") {
         return KeyFound::Legacy;
     }
@@ -105,7 +101,9 @@ fn find_key(data: &[u8]) -> KeyFound {
         };
         return made(kind, block.contents);
     }
-    KeyFound::None
+    // no PEM: DER, if it is a key at all. Which encoding it is can't be told reliably from the bytes: charon's
+    // "any" tries them all
+    made(KeyKind::Any, data.to_vec())
 }
 
 const LEGACY: &str =
@@ -517,6 +515,23 @@ mod tests {
         assert!(e("ec.p12", None, "").contains("none is kept for it"));
         assert!(e("ec.p12", None, "wrong").contains("doesn't fit"));
         assert!(load_to_connect(&file("ec.p12"), None, "test").is_ok());
+    }
+
+    #[test]
+    fn a_pem_file_may_have_text_around_its_blocks() {
+        // as `openssl pkcs12 -in x.p12 -nodes -out x.pem` writes it
+        let read = |name: &str| std::fs::read_to_string(file(name)).unwrap();
+        let bag = "Bag Attributes\n    localKeyID: 01 02\nsubject=CN = alice test\n";
+        let both = format!("{bag}{}{bag}{}", read("ec.pem"), read("ec.key"));
+        let path = std::env::temp_dir().join(format!("gatelinkvpn-bag-{}.pem", std::process::id()));
+        std::fs::write(&path, both).unwrap();
+        let loaded = load(&path, None, None);
+        // a certificate alone, after a byte order mark: the key's file is still asked for
+        std::fs::write(&path, format!("\u{feff}{}", read("ec.pem"))).unwrap();
+        let alone = load(&path, None, None);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(subject(&loaded.unwrap().0), "CN=alice test");
+        assert_eq!(alone.unwrap_err(), LoadError::NeedsKey);
     }
 
     #[test]

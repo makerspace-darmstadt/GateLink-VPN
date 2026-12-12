@@ -158,7 +158,7 @@ gateway's DNS servers stay reachable when the routed networks leave them out: th
 
 ### Connections
 
-- Any number of connections, each with backup gateways that are tried in order when the first doesn't answer.
+- Any number of connections.
 - Duplicate a connection, or share it as a file. The file holds no secrets; the receiver imports it and adds
   their own credentials.
 - Connections are plain TOML files in your settings folder, so they can also be written or deployed by hand.

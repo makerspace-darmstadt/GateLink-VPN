@@ -253,32 +253,6 @@ pub enum Host {
     Name(DnsName),
 }
 
-impl Host {
-    /// Most backup gateways a profile may name.
-    pub const MAX_BACKUPS: usize = 4;
-
-    /// Backup gateways separated by commas, spaces or line breaks, without repeats, in the order they are tried.
-    /// An error names its line (1-based).
-    pub fn parse_list(text: &str) -> Result<Vec<Host>, String> {
-        let mut out: Vec<Host> = Vec::new();
-        for (i, line) in text.lines().enumerate() {
-            for item in line
-                .split(|c: char| c == ',' || c.is_whitespace())
-                .filter(|r| !r.is_empty())
-            {
-                let host = item.parse().map_err(|e| format!("Line {}: {e}", i + 1))?;
-                if !out.contains(&host) {
-                    out.push(host);
-                }
-            }
-        }
-        if out.len() > Self::MAX_BACKUPS {
-            return Err(format!("At most {} backup gateways.", Self::MAX_BACKUPS));
-        }
-        Ok(out)
-    }
-}
-
 impl FromStr for Host {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
@@ -929,6 +903,11 @@ impl ProfileName {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+    /// Whether `other` is the same file on a system that ignores case in file names (macOS, Windows). Two
+    /// connections may not differ in case alone, on any system.
+    pub fn same_file(&self, other: &ProfileName) -> bool {
+        self.0.to_lowercase() == other.0.to_lowercase()
+    }
     /// This name plus `suffix` (e.g. " (copy)", " 2"), shortened first if the result would be too long.
     pub fn with_suffix(&self, suffix: &str) -> ProfileName {
         let room = Self::MAX - suffix.len();
@@ -953,13 +932,22 @@ impl Default for ProfileName {
     }
 }
 
+/// What Windows doesn't take as a file name, whatever comes after the first dot.
+const RESERVED_NAMES: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// The rules are those of the strictest system (Windows) on every system: a connection's file is made to be
+/// copied to another computer.
 impl FromStr for ProfileName {
     type Err = String;
     fn from_str(name: &str) -> Result<Self, String> {
+        let stem = name.split('.').next().unwrap_or(name).trim_end();
         if name.trim().is_empty() {
             Err("Name cannot be empty.".into())
-        } else if name.contains(['/', '\0']) {
-            Err("Name cannot contain a '/'.".into())
+        } else if name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|', '\0']) {
+            Err("Name cannot contain any of / \\ : * ? \" < > |".into())
         } else if name.chars().any(|c| {
             c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         }) {
@@ -967,6 +955,8 @@ impl FromStr for ProfileName {
             Err("Name cannot contain control or text-direction characters.".into())
         } else if name.starts_with('.') {
             Err("Name cannot start with a '.'.".into())
+        } else if RESERVED_NAMES.iter().any(|r| r.eq_ignore_ascii_case(stem)) {
+            Err(format!("Windows keeps the name {stem} for itself."))
         } else if name.len() > Self::MAX {
             Err("Name is too long.".into())
         } else {
@@ -1015,27 +1005,13 @@ string_type!(
     Proposal,
     ClientUid,
     Description,
-    ProfileName
+    ProfileName,
+    Username,
+    LocalId,
+    CertName,
+    FilePath,
+    PpkId
 );
-
-/// serde for `Username` and `LocalId`: older versions wrote what was typed, spaces around it included, and trimmed it
-/// when connecting; reading drops them so those files still load. The editor stays strict.
-macro_rules! trimmed_string_type {
-    ($($t:ty),*) => {$(
-        impl TryFrom<String> for $t {
-            type Error = String;
-            fn try_from(s: String) -> Result<Self, String> {
-                s.trim().parse()
-            }
-        }
-        impl From<$t> for String {
-            fn from(v: $t) -> String {
-                v.0
-            }
-        }
-    )*};
-}
-trimmed_string_type!(Username, LocalId, CertName, FilePath, PpkId);
 
 impl Serialize for Proposal {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -1508,10 +1484,41 @@ mod tests {
             "  ".parse::<ProfileName>().unwrap_err(),
             "Name cannot be empty."
         );
-        assert_eq!(
-            "a/b".parse::<ProfileName>().unwrap_err(),
-            "Name cannot contain a '/'."
+        for bad in [
+            "a/b",
+            r"Work\Berlin",
+            r"..\..\x",
+            "Office: VPN",
+            "a*b",
+            "what?",
+            "a|b",
+        ] {
+            assert_eq!(
+                bad.parse::<ProfileName>().unwrap_err(),
+                "Name cannot contain any of / \\ : * ? \" < > |",
+                "{bad}"
+            );
+        }
+        for bad in ["CON", "nul", "Com1", "LPT9.old", "aux .backup"] {
+            assert!(
+                bad.parse::<ProfileName>()
+                    .unwrap_err()
+                    .starts_with("Windows keeps the name "),
+                "{bad}"
+            );
+        }
+        for ok in ["Console", "COM10", "Null", "my.CON"] {
+            assert!(ok.parse::<ProfileName>().is_ok(), "{ok}");
+        }
+        let office: ProfileName = "Office".into();
+        assert!(office.same_file(&"office".into()) && office.same_file(&"OFFICE".into()));
+        assert!(
+            "Büro"
+                .parse::<ProfileName>()
+                .unwrap()
+                .same_file(&"BÜRO".into())
         );
+        assert!(!office.same_file(&"Office 2".into()));
         assert_eq!(
             ".hidden".parse::<ProfileName>().unwrap_err(),
             "Name cannot start with a '.'."

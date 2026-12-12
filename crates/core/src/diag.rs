@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Errors as the app shows them: rustc-style text in the log (`error: headline` / `note:` / `help:`), and a banner
-//! with the same parts. One value, so the two can't drift.
+//! with the same parts. One value, so the two can't drift. What the code has to tell apart is a variant of
+//! `ConnectError`, never a piece of that text.
 
 use std::fmt;
 
@@ -12,7 +13,24 @@ pub struct Diag {
     pub help: String,
 }
 
-/// A connect error the user fixes by filling in one field: its banner has a button that goes there.
+/// Why a connection didn't come up. `Display` is the text for the log and the banner.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum ConnectError {
+    /// a value the user enters in one field is missing: the banner has a button that goes there
+    #[error("{}", .0.diag())]
+    Missing(Fix),
+    /// anything else, as the text to show: a diag, or a plain sentence
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<String> for ConnectError {
+    fn from(text: String) -> Self {
+        ConnectError::Other(text)
+    }
+}
+
+/// What a connection can't do without, each entered in one field.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fix {
     Gateway,
@@ -27,6 +45,28 @@ impl Fix {
             Fix::Psk => "Enter Pre-shared Key",
             Fix::Credentials => "Enter Username and Password",
         }
+    }
+
+    /// The error for the missing value: why it's needed and where to enter it.
+    fn diag(self) -> Diag {
+        let (what, why, help) = match self {
+            Fix::Gateway => (
+                "a remote gateway",
+                "it's the FortiGate's address",
+                "enter it under Connection → Remote Gateway",
+            ),
+            Fix::Psk => (
+                "a pre-shared key",
+                "the FortiGate proves who it is with it, also when you sign in with SSO. Ask your administrator for it",
+                "enter it under Connection → Pre-shared Key",
+            ),
+            Fix::Credentials => (
+                "a username and password",
+                "with SSO off, this connection signs in with them",
+                "enter them under Sign-in, or turn on Single Sign On",
+            ),
+        };
+        Diag::new("error", &format!("can't connect without {what}"), why, help)
     }
 }
 
@@ -51,15 +91,6 @@ impl Diag {
             .next()
             .is_none()
             .then(|| Self::new(level, headline, note, help))
-    }
-
-    pub fn fix(&self) -> Option<Fix> {
-        match self.headline.as_str() {
-            "can't connect without a remote gateway" => Some(Fix::Gateway),
-            "can't connect without a pre-shared key" => Some(Fix::Psk),
-            "can't connect without a username and password" => Some(Fix::Credentials),
-            _ => None,
-        }
     }
 }
 
@@ -99,6 +130,17 @@ mod tests {
         // found by the backend_event fuzzer
         let d = Diag::new("error", "x", "a note\r", "help");
         assert_eq!(Diag::parse(&d.to_string()), Some(d));
+    }
+
+    #[test]
+    fn a_missing_value_reads_like_the_other_errors() {
+        let e = ConnectError::Missing(Fix::Gateway);
+        assert_eq!(
+            e.to_string(),
+            "error: can't connect without a remote gateway\n  note: it's the FortiGate's address\n  help: enter it under Connection → Remote Gateway"
+        );
+        assert!(Diag::parse(&e.to_string()).is_some());
+        assert_eq!(ConnectError::from("plain".to_string()).to_string(), "plain");
     }
 
     #[test]
