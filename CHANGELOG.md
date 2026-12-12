@@ -3,6 +3,12 @@
 <!-- One line per paragraph and per list item in this file: a version's section becomes the text of its GitHub
      release, where a line break inside a paragraph would show. -->
 
+## Unreleased
+
+### Fixed
+
+- Single sign-on: the browser opens the FortiGate's login page under the gateway's name again. In 0.2.0 it was sent to the FortiGate's IP address, where the certificate doesn't fit, and the login ended with "SSO login timed out".
+
 ## 0.2.0 (2026-12-12)
 
 ### Added

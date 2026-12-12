@@ -113,10 +113,18 @@ fn post(
     for (k, v) in headers {
         req = req.header(*k, *v);
     }
-    // `Content-Length` in exactly this case, which ureq keeps only for a header given this way: the FortiGate's
-    // SSO port (FortiOS 8.0) doesn't know the header in lower case and closes the connection when the body arrives
-    // after the head
+    // `Host` and `Content-Length` in exactly this case, which ureq keeps only for a header given this way: the
+    // FortiGate's SSO port (FortiOS 8.0) doesn't know them in lower case. Without a Host it names itself by its IP
+    // address in the redirect, where the browser then finds a certificate for another name; without a
+    // Content-Length it closes the connection when the body arrives after the head.
+    let authority = url
+        .split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .split('/')
+        .next()
+        .unwrap_or_default();
     let answer = req
+        .header_raw("Host", authority.as_bytes())
         .header_raw("Content-Length", body.len().to_string().as_bytes())
         .send(body)?;
     Ok(Answer {
@@ -216,7 +224,14 @@ mod tests {
             body,
             verify,
         );
-        // header names only: a Location or a cookie can carry a session's secret
+        // header names only: a Location or a cookie can carry a session's secret. Of the Location, whether it
+        // names the gateway as we did (a FortiGate that missed our Host header names itself by its IP address)
+        if let Ok(a) = &r {
+            let named = a.header("location").is_some_and(|l| {
+                l.starts_with('/') || l.starts_with(&format!("https://{target}/"))
+            });
+            println!("the redirect stays on {target}: {named}");
+        }
         println!(
             "{:?}",
             r.map(|a| (
@@ -283,13 +298,13 @@ mod tests {
         let sent = sent.join().unwrap();
         // the question mark stays in the path
         assert!(sent.starts_with("POST /saml_login? HTTP/1.1\r\n"), "{sent}");
-        // the FortiGate knows Content-Length only in this case, and it is there once
+        // the FortiGate knows Host and Content-Length only in this case, and each is there once
+        let host = url.strip_prefix("http://").unwrap();
+        assert!(sent.contains(&format!("\r\nHost: {host}\r\n")), "{sent}");
         assert!(sent.contains("\r\nContent-Length: 5\r\n"), "{sent}");
-        assert_eq!(
-            sent.to_ascii_lowercase().matches("content-length").count(),
-            1,
-            "{sent}"
-        );
+        for name in ["\r\nhost:", "\r\ncontent-length:"] {
+            assert_eq!(sent.to_ascii_lowercase().matches(name).count(), 1, "{sent}");
+        }
         assert!(
             sent.to_ascii_lowercase()
                 .contains("\r\nuser-agent: forticlient windows\r\n"),
