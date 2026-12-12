@@ -105,10 +105,10 @@ jobs:
     needs: linux
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # No digest here: Arch is a rolling release, and an image of some months ago no longer updates (its keyring is
-    # too old). The package holds nothing from the image; the test wants today's Arch anyway.
+    # Tag plus digest of the image index. Arch is a rolling release and the scripts update the image first: when an
+    # image has become too old for that (its keyring no longer knows the packagers' keys), take a newer one.
     container:
-      image: docker.io/library/archlinux:latest
+      image: docker.io/library/archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
       # for the install test: charon's userspace ESP plugin opens a TUN device when it loads
       options: --cap-add NET_ADMIN --device /dev/net/tun
     steps:
