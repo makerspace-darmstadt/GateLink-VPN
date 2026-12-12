@@ -109,14 +109,15 @@ fn post(
     headers: &[(&str, &str)],
     body: &[u8],
 ) -> Result<Answer, PostError> {
+    // Every header name as written here, which ureq keeps only for a header given this way; otherwise it writes
+    // them in lower case. The FortiGate's SSO port (FortiOS 8.0) doesn't know `host` and `content-length`: without
+    // a Host it names itself by its IP address in the redirect, where the browser then finds a certificate for
+    // another name; without a Content-Length it closes the connection when the body arrives after the head. The
+    // caller's headers go the same way, so the request is the one a whole sign-in is known to work with.
     let mut req = agent.post(url);
     for (k, v) in headers {
-        req = req.header(*k, *v);
+        req = req.header_raw(k, v.as_bytes());
     }
-    // `Host` and `Content-Length` in exactly this case, which ureq keeps only for a header given this way: the
-    // FortiGate's SSO port (FortiOS 8.0) doesn't know them in lower case. Without a Host it names itself by its IP
-    // address in the redirect, where the browser then finds a certificate for another name; without a
-    // Content-Length it closes the connection when the body arrives after the head.
     let authority = url
         .split_once("://")
         .map_or(url, |(_, rest)| rest)
@@ -305,11 +306,19 @@ mod tests {
         for name in ["\r\nhost:", "\r\ncontent-length:"] {
             assert_eq!(sent.to_ascii_lowercase().matches(name).count(), 1, "{sent}");
         }
-        assert!(
-            sent.to_ascii_lowercase()
-                .contains("\r\nuser-agent: forticlient windows\r\n"),
-            "{sent}"
-        );
+        // the caller's headers as it wrote them, once each: no User-Agent of ureq's beside ours
+        for header in [
+            "\r\nContent-Type: application/x-www-form-urlencoded\r\n",
+            "\r\nUser-Agent: FortiClient Windows\r\n",
+        ] {
+            assert!(sent.contains(header), "{sent}");
+            let name = header.split(' ').next().unwrap().to_ascii_lowercase();
+            assert_eq!(
+                sent.to_ascii_lowercase().matches(&name).count(),
+                1,
+                "{sent}"
+            );
+        }
         assert!(sent.ends_with("\r\n\r\nUID=1"), "{sent}");
     }
 
