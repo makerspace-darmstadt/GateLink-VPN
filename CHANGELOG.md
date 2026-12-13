@@ -3,6 +3,12 @@
 <!-- One line per paragraph and per list item in this file: a version's section becomes the text of its GitHub
      release, where a line break inside a paragraph would show. -->
 
+## Unreleased
+
+### Added
+
+- The app tells you when a newer version is out: a small badge beside the app's version, which is now shown under the list of connections, and a notification of the system while the window isn't in front. A click on the badge opens the download page. The app asks github.com when it starts and every few hours, in the background, and sends nothing but its own version. Nothing is downloaded or installed by itself. Settings → Updates switches the check off and has a Check Now button.
+
 ## 0.2.1 (2026-12-12)
 
 ### Fixed

@@ -1126,6 +1126,8 @@ pub enum PillKind {
     Idle,
     Busy,
     Connected,
+    /// a newer version is out
+    Update,
 }
 
 /// The connection state, in a rounded tag.
@@ -1135,6 +1137,7 @@ pub fn pill(ui: &mut Ui, kind: PillKind, text: &str) -> egui::Response {
         PillKind::Idle => (t.side, t.secondary),
         PillKind::Busy => (t.busy_fill, t.warning),
         PillKind::Connected => (t.success_fill, t.success),
+        PillKind::Update => (t.info_fill, t.focus),
     };
     let galley = ui.painter().layout_no_wrap(
         text.to_string(),

@@ -20,6 +20,8 @@ the sources and a `SHA256SUMS` file. A person reads the draft and publishes it.
 4. On GitHub, under Actions, approve the run when it asks for the `release` environment. That is the moment the
    signing keys are handed out.
 5. When the run is through, open the draft under Releases, look at the files and the text, and publish.
+   Publishing is what tells the users: the installed apps ask GitHub for the latest release, which is the
+   newest published one that is not a pre-release, and show a badge that opens its page.
 
 The workflow refuses a tag that does not match the version in `Cargo.toml`, and a version without a section in
 `CHANGELOG.md`.

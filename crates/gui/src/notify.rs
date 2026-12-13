@@ -82,7 +82,7 @@ impl Notifier {
 
 /// Hand a notification to the system. Never waits and never fails loudly: a system without a notification
 /// service just shows none.
-fn show(title: String, text: String) {
+pub(crate) fn show(title: String, text: String) {
     std::thread::spawn(move || {
         let mut n = notify_rust::Notification::new();
         n.summary(&title).body(&text);

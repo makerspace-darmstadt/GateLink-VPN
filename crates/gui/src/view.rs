@@ -164,41 +164,80 @@ impl App {
             )
             .show_separator_line(false)
             .show(root, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(6.0);
-                    theme::eyebrow(ui, "Connections");
-                });
-                ui.add_space(4.0);
-                let busy = self.busy();
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 8.0;
-                        for i in 0..self.cfg.profiles.len() {
-                            let id = &self.cfg.profiles[i].id;
-                            let marked = problems
-                                .iter()
-                                .any(|x| matches!(&x.owner, DraftOwner::Profile(o) if o == id));
-                            if self.connection_row(ui, i, marked, busy).clicked()
-                                && !busy
-                                && i != self.cfg.selected
-                            {
-                                self.cfg.selected = i;
-                                self.fix_focus = None;
-                            }
-                        }
-                        ui.add_space(6.0);
-                        if theme::list_button(ui, !busy, icon::PLUS, "New Connection").clicked() {
-                            self.new_connection = Some(NewConnection::open(self.launcher.as_ref()));
-                        }
-                        if theme::list_button(ui, !busy, icon::LOG_IN, "Import Connection…")
-                            .on_hover_text(IMPORT_HELP)
-                            .clicked()
-                        {
-                            self.file_dialog.open(Pick::Import, ui.ctx());
-                        }
+                // from the bottom: the version, then the list in the room above it
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    self.version_footer(ui);
+                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add_space(6.0);
+                            theme::eyebrow(ui, "Connections");
+                        });
+                        ui.add_space(4.0);
+                        let busy = self.busy();
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 8.0;
+                                for i in 0..self.cfg.profiles.len() {
+                                    let id = &self.cfg.profiles[i].id;
+                                    let marked = problems.iter().any(
+                                        |x| matches!(&x.owner, DraftOwner::Profile(o) if o == id),
+                                    );
+                                    if self.connection_row(ui, i, marked, busy).clicked()
+                                        && !busy
+                                        && i != self.cfg.selected
+                                    {
+                                        self.cfg.selected = i;
+                                        self.fix_focus = None;
+                                    }
+                                }
+                                ui.add_space(6.0);
+                                if theme::list_button(ui, !busy, icon::PLUS, "New Connection")
+                                    .clicked()
+                                {
+                                    self.new_connection =
+                                        Some(NewConnection::open(self.launcher.as_ref()));
+                                }
+                                if theme::list_button(ui, !busy, icon::LOG_IN, "Import Connection…")
+                                    .on_hover_text(IMPORT_HELP)
+                                    .clicked()
+                                {
+                                    self.file_dialog.open(Pick::Import, ui.ctx());
+                                }
+                            });
                     });
+                });
             });
+    }
+
+    /// The foot of the connection list: this version, muted, and beside it a small badge with the newer one when
+    /// there is one. A click on the badge opens the release's page.
+    fn version_footer(&mut self, ui: &mut Ui) {
+        let found = self.updates.as_ref().and_then(update::Updates::available);
+        let mut open = false;
+        // the badge first, so the line's height is the badge's whether it is there or not
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), 24.0),
+            Layout::left_to_right(Align::Center).with_main_wrap(true),
+            |ui| {
+                ui.add_space(6.0);
+                ui.label(theme::weak(
+                    ui,
+                    format!("Version {}", env!("CARGO_PKG_VERSION")),
+                ));
+                if let Some(release) = &found {
+                    let text = format!("{} available", release.version);
+                    open = theme::pill(ui, PillKind::Update, &text)
+                        .interact(Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("A newer version is out. Click to open the download page.")
+                        .clicked();
+                }
+            },
+        );
+        if let (true, Some(release)) = (open, &found) {
+            self.share_error = self.open_release(release);
+        }
     }
 
     /// One connection in the list: plug icon (green when connected), name, gateway, ⚠ when it has a problem, and for
@@ -653,6 +692,60 @@ impl App {
                         }
                     });
             });
+    }
+
+    /// The settings page's card about new versions: the switch, how the last look went, and a button to look now.
+    fn updates_card(&mut self, ui: &mut Ui) {
+        theme::card(ui, |ui| {
+            theme::card_title(ui, "Updates", None);
+            theme::toggle(
+                ui,
+                &mut self.cfg.check_updates,
+                "Check for new versions",
+                Some(
+                    "Asks github.com when the app starts and every few hours whether a newer version is out, \
+                     and tells you. Nothing is downloaded or installed.",
+                ),
+            );
+            let Some(status) = self.updates.as_ref().map(update::Updates::status) else {
+                return;
+            };
+            use update::Status;
+            let t = theme::tokens(ui);
+            ui.horizontal(|ui| {
+                let checking = status == Status::Checking;
+                if theme::button(ui, !checking, icon::REFRESH, "Check Now").clicked()
+                    && let Some(u) = &self.updates
+                {
+                    u.check_now();
+                }
+                match &status {
+                    Status::Unknown => {}
+                    Status::Checking => {
+                        ui.label(theme::weak(ui, "Checking…"));
+                    }
+                    Status::Latest => {
+                        ui.label(theme::weak(ui, "This is the latest version."));
+                    }
+                    Status::Available(r) => {
+                        ui.label(format!("Version {} is available.", r.version));
+                        if theme::button(ui, true, icon::EXTERNAL_LINK, "Open Download Page")
+                            .clicked()
+                        {
+                            self.settings_error = self.open_release(r);
+                        }
+                    }
+                    Status::Failed(e) => {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("Couldn't check: {e}")).color(t.warning),
+                            )
+                            .wrap(),
+                        );
+                    }
+                }
+            });
+        });
     }
 
     /// The first start: the choice between a new connection and a file somebody shared, instead of an empty form.
@@ -1245,6 +1338,7 @@ impl App {
                 Some("Shown by your system while this window isn't in front."),
             );
         });
+        self.updates_card(ui);
         theme::card(ui, |ui| {
             theme::card_title(
                 ui,

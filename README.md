@@ -86,6 +86,9 @@ The same app runs on all three, installed from a package made for the system. Th
 
 - A native window with a light and a dark look, a tray icon with Connect and Disconnect, and notifications when
   a connection comes up or ends.
+- A badge when a newer version is out: the app asks github.com when it starts and every few hours; a click on
+  the badge opens the download page. Nothing is downloaded or installed by itself; the check can be switched off in
+  the settings.
 - Passwords, keys and a certificate file's passphrase live in the system's keychain (Secret Service, macOS
   Keychain, Windows Credential Manager), never in a file.
 - A status card with the connection's state and the bytes sent and received.

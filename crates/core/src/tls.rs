@@ -128,14 +128,32 @@ fn post(
         .header_raw("Host", authority.as_bytes())
         .header_raw("Content-Length", body.len().to_string().as_bytes())
         .send(body)?;
-    Ok(Answer {
+    Ok(head(&answer))
+}
+
+/// The head of ureq's answer.
+fn head(answer: &ureq::http::Response<ureq::Body>) -> Answer {
+    Answer {
         status: answer.status().as_u16(),
         headers: answer
             .headers()
             .iter()
             .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.trim().to_owned())))
             .collect(),
-    })
+    }
+}
+
+/// GET `url` and give back the head of the answer.
+fn get(agent: &ureq::Agent, url: &str, user_agent: &str) -> Result<Answer, PostError> {
+    let answer = agent.get(url).header("User-Agent", user_agent).call()?;
+    Ok(head(&answer))
+}
+
+/// HTTPS GET of `url`, the server's certificate checked against the system's CA store; returns the head of the
+/// answer. Redirects aren't followed: a 3xx is the answer.
+pub fn https_get(url: &str, user_agent: &str) -> Result<Answer, PostError> {
+    let agent = agent(true, true).map_err(PostError::Other)?;
+    get(&agent, url, user_agent)
 }
 
 /// HTTPS POST of `body` to `path` on `host`, a name or an IPv4 address; returns the head of the answer. Redirects aren't followed: a 3xx is the answer.
@@ -320,6 +338,33 @@ mod tests {
             );
         }
         assert!(sent.ends_with("\r\n\r\nUID=1"), "{sent}");
+    }
+
+    #[test]
+    fn a_get_is_answered_by_its_redirect() {
+        let (url, sent) = serve(
+            b"HTTP/1.1 302 Found\r\nLocation: https://example.com/releases/tag/v1.2.3\r\nContent-Length: 0\r\n\r\n",
+            0,
+        );
+        let a = get(
+            &plain(),
+            &format!("{url}/releases/latest"),
+            "gatelinkvpn/1.0",
+        )
+        .unwrap();
+        assert_eq!(
+            (a.status, a.header("location")),
+            (302, Some("https://example.com/releases/tag/v1.2.3"))
+        );
+        let sent = sent.join().unwrap().to_ascii_lowercase();
+        assert!(
+            sent.starts_with("get /releases/latest http/1.1\r\n"),
+            "{sent}"
+        );
+        assert!(
+            sent.contains("\r\nuser-agent: gatelinkvpn/1.0\r\n"),
+            "{sent}"
+        );
     }
 
     #[test]

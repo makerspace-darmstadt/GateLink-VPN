@@ -585,6 +585,8 @@ pub struct Config {
     pub verbose: bool,
     /// show "connected" and "connection lost" as notifications of the system while the window isn't in front
     pub notifications: bool,
+    /// ask GitHub now and then whether there is a newer version (see `update`)
+    pub check_updates: bool,
     pub show_log: bool,
     /// profile files that couldn't be parsed: name -> id; Save leaves them alone
     pub unreadable: BTreeMap<String, String>,
@@ -602,6 +604,7 @@ impl Default for Config {
             uid: ClientUid::generate().expect(RNG_FAILED),
             verbose: false,
             notifications: true,
+            check_updates: true,
             show_log: false,
             unreadable: BTreeMap::new(),
             orphans: Vec::new(),
@@ -617,6 +620,7 @@ struct AppFile {
     uid: Option<ClientUid>,
     verbose: bool,
     notifications: bool,
+    check_updates: bool,
 }
 
 impl Default for AppFile {
@@ -625,6 +629,7 @@ impl Default for AppFile {
             uid: None,
             verbose: false,
             notifications: true,
+            check_updates: true,
         }
     }
 }
@@ -1039,6 +1044,7 @@ impl Config {
                 .unwrap_or_else(|| ClientUid::generate().expect(RNG_FAILED)),
             verbose: app.verbose,
             notifications: app.notifications,
+            check_updates: app.check_updates,
             show_log: state.show_log,
             unreadable,
             orphans,
@@ -1120,6 +1126,7 @@ impl Config {
             uid: Some(self.uid),
             verbose: self.verbose,
             notifications: self.notifications,
+            check_updates: self.check_updates,
         };
         write_private(&paths.config_file(), sparse(&app).as_bytes())?;
         for o in saved

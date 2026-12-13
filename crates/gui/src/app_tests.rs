@@ -791,6 +791,44 @@ fn settings_is_a_page_with_a_way_back() {
 }
 
 #[test]
+fn the_version_is_under_the_connections_with_a_badge_for_a_newer_one() {
+    use gatelinkvpn_core::update::{Release, Version};
+    let _t = TempConfig::new();
+    let mut app = app_with_connection(&MemoryStore::default());
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    app_frame(&ctx, &mut app, vec![]);
+    let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
+    let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
+    assert!(label_shown(&nodes, &version));
+    assert!(!label_shown(&nodes, "99.0.0 available"), "nothing found");
+
+    app.updates = Some(update::Updates::found(Some(Release {
+        version: Version(99, 0, 0),
+    })));
+    app_frame(&ctx, &mut app, vec![]);
+    let (nodes, _) = app_frame(&ctx, &mut app, vec![]);
+    assert!(label_shown(&nodes, &version));
+    assert!(label_shown(&nodes, "99.0.0 available"));
+    assert!(button(&nodes, "Connect").is_some());
+    assert!(!app.unsaved());
+}
+
+#[test]
+fn the_update_check_can_be_switched_off_and_stays_off() {
+    let _t = TempConfig::new();
+    let store = MemoryStore::default();
+    let mut app = app_with_connection(&store);
+    assert!(app.cfg.check_updates, "on unless switched off");
+    assert!(!file().contains("check_updates"), "{}", file());
+    app.cfg.check_updates = false;
+    assert!(app.unsaved());
+    app.save();
+    assert!(file().contains("check_updates = false"), "{}", file());
+    assert!(!app_with(&store).cfg.check_updates);
+}
+
+#[test]
 fn connection_buttons_duplicate() {
     let _t = TempConfig::new();
     let mut app = app_with_connection(&MemoryStore::default());

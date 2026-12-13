@@ -12,6 +12,7 @@ mod picker;
 mod stderr_log;
 mod theme;
 mod tray;
+mod update;
 mod view;
 
 #[cfg(test)]
@@ -231,6 +232,8 @@ struct App {
     file_dialog: picker::FileDialog,
     /// the icon in the menu bar or tray; None in tests and where the desktop has no place for one
     tray: Option<tray::Tray>,
+    /// the look for a newer version; None in tests
+    updates: Option<update::Updates>,
 }
 
 /// The open New Connection dialog: the connection's first settings.
@@ -343,6 +346,7 @@ impl App {
             new_connection: None,
             file_dialog: picker::FileDialog::default(),
             tray: None,
+            updates: None,
         };
         if !config_path().exists() {
             app.save(); // writes the generated UID on first start
@@ -599,6 +603,19 @@ impl App {
                 &format!("open it yourself: {}", path.display()),
             )
         });
+    }
+
+    /// Open the page of `release` in the browser: its packages and what changed.
+    fn open_release(&self, release: &gatelinkvpn_core::update::Release) -> Option<String> {
+        let page = release.page();
+        opener::open_browser(&page).err().map(|e| {
+            diag(
+                "error",
+                "the download page couldn't be opened",
+                &e.to_string(),
+                &format!("open it yourself: {page}"),
+            )
+        })
     }
 
     /// Share button: show the selected profile's file in the file manager.
@@ -1016,6 +1033,9 @@ impl eframe::App for App {
                 egui::UserAttentionType::Informational,
             ));
         }
+        if let Some(u) = &self.updates {
+            u.set(self.cfg.check_updates, self.cfg.notifications);
+        }
         self.read_stats();
         if self.busy() {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
@@ -1095,6 +1115,12 @@ fn main() -> eframe::Result<()> {
             theme::install(&cc.egui_ctx);
             let mut app = App::new();
             app.tray = tray::Tray::new(&cc.egui_ctx);
+            // on its own thread: the window is up before GitHub has answered, or without an answer
+            app.updates = Some(update::Updates::start(
+                &cc.egui_ctx,
+                app.cfg.check_updates,
+                app.cfg.notifications,
+            ));
             Ok(Box::new(app))
         }),
     )
