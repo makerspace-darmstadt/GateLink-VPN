@@ -3,7 +3,7 @@
 <!-- One line per paragraph and per list item in this file: a version's section becomes the text of its GitHub
      release, where a line break inside a paragraph would show. -->
 
-## Unreleased
+## 0.2.2 (2026-12-13)
 
 ### Added
 
