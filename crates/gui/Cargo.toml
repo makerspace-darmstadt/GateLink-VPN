@@ -15,7 +15,9 @@ opener = { version = "0.9.0", features = ["reveal"] }
 # the system's "open file" dialog: the CA file, importing a connection
 rfd = "0.18"
 # "connected" and "connection lost" while the window isn't in front
-notify-rust = { version = "4.19", default-features = false, features = ["z"] }
+# 4.18 is the last on zbus 5, like everything else here; 4.19 would build zbus 6 in as well. Lift the "~" once eframe
+# (accesskit) and opener are on zbus 6
+notify-rust = { version = "~4.18.2", default-features = false, features = ["z"] }
 # the icon in the menu bar / notification area; on Linux a StatusNotifierItem over D-Bus (no GTK)
 tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 zeroize = "1.9"
