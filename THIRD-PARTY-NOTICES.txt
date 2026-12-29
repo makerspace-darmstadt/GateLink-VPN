@@ -69,7 +69,7 @@ async-broadcast 0.7.2: MIT OR Apache-2.0
     https://github.com/smol-rs/async-broadcast
 async-channel 2.5.0: Apache-2.0 OR MIT
     https://github.com/smol-rs/async-channel
-async-executor 1.14.0: Apache-2.0 OR MIT
+async-executor 1.14.1: Apache-2.0 OR MIT
     https://github.com/smol-rs/async-executor
 async-global-executor 2.4.1: Apache-2.0 OR MIT
     https://github.com/Keruspe/async-global-executor
@@ -151,7 +151,7 @@ chacha20 0.10.2: MIT OR Apache-2.0
     https://github.com/RustCrypto/stream-ciphers
 cipher 0.5.2: MIT OR Apache-2.0
     https://github.com/RustCrypto/traits
-clipboard-win 5.4.1: BSL-1.0
+clipboard-win 5.5.1: BSL-1.0
     https://github.com/DoumanAsh/clipboard-win
     Copyright: Douman <douman@gmx.se>
     (its package carries no licence file; the terms are those of the licence named)
@@ -469,7 +469,7 @@ nom 8.0.0: MIT
     https://github.com/rust-bakery/nom
 normpath 1.5.2: MIT OR Apache-2.0
     https://github.com/dylni/normpath
-notify-rust 4.19.0: MIT OR Apache-2.0
+notify-rust 4.18.2: MIT OR Apache-2.0
     https://github.com/hoodie/notify-rust
 num 0.4.3: MIT OR Apache-2.0
     https://github.com/rust-num/num
@@ -591,7 +591,7 @@ phf_macros 0.14.0: MIT
     https://github.com/rust-phf/rust-phf
 phf_shared 0.14.0: MIT
     https://github.com/rust-phf/rust-phf
-pin-project-lite 0.2.17: Apache-2.0 OR MIT
+pin-project-lite 0.2.19: Apache-2.0 OR MIT
     https://github.com/taiki-e/pin-project-lite
 piper 0.2.5: MIT OR Apache-2.0
     https://github.com/smol-rs/piper
@@ -689,11 +689,11 @@ security-framework-sys 2.17.0: MIT OR Apache-2.0
     https://github.com/kornelski/rust-security-framework
 self_cell 1.3.0: Apache-2.0 OR GPL-2.0-only
     https://github.com/Voultapher/self_cell
-serde 1.0.229: MIT OR Apache-2.0
+serde 1.0.230: MIT OR Apache-2.0
     https://github.com/serde-rs/serde
-serde_core 1.0.229: MIT OR Apache-2.0
+serde_core 1.0.230: MIT OR Apache-2.0
     https://github.com/serde-rs/serde
-serde_derive 1.0.229: MIT OR Apache-2.0
+serde_derive 1.0.230: MIT OR Apache-2.0
     https://github.com/serde-rs/serde
 serde_json 1.0.157: MIT OR Apache-2.0
     https://github.com/serde-rs/json
@@ -889,21 +889,17 @@ windows-strings 0.5.1: MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
 windows-sys 0.52.0: MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
-windows-sys 0.60.2: MIT OR Apache-2.0
+windows-sys 0.59.0: MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
 windows-sys 0.61.2: MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
 windows-targets 0.52.6: MIT OR Apache-2.0
-    https://github.com/microsoft/windows-rs
-windows-targets 0.53.5: MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
 windows-threading 0.2.1: MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
 windows-version 0.1.7: MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
 windows_x86_64_gnullvm 0.52.6: MIT OR Apache-2.0
-    https://github.com/microsoft/windows-rs
-windows_x86_64_gnullvm 0.53.1: MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
 winit 0.30.13: Apache-2.0
     https://github.com/rust-windowing/winit
@@ -935,25 +931,19 @@ yoke 0.8.3: Unicode-3.0
     https://github.com/unicode-org/icu4x
 yoke-derive 0.8.4: Unicode-3.0
     https://github.com/unicode-org/icu4x
-zbus 5.19.0: MIT
-    https://github.com/z-galaxy/zbus/
-zbus 6.3.0: MIT
+zbus 5.19.1: MIT
     https://github.com/z-galaxy/zbus/
 zbus-lockstep 0.5.2: MIT
     https://github.com/luukvanderduim/zbus-lockstep
 zbus-lockstep-macros 0.5.2: MIT
     https://github.com/luukvanderduim/zbus-lockstep
-zbus_macros 5.19.0: MIT
-    https://github.com/z-galaxy/zbus/
-zbus_macros 6.6.0: MIT
+zbus_macros 5.19.1: MIT
     https://github.com/z-galaxy/zbus/
 zbus_names 4.3.4: MIT
     https://github.com/z-galaxy/zbus/
-zbus_utils 6.2.0: MIT
-    https://github.com/z-galaxy/zbus/
 zbus_xml 5.2.1: MIT
     https://github.com/z-galaxy/zbus/
-zcheapstr 1.1.0: MIT
+zcheapstr 1.4.0: MIT
     https://github.com/z-galaxy/zcheapstr/
 zerocopy 0.8.62: BSD-2-Clause OR Apache-2.0 OR MIT
     https://github.com/google/zerocopy
@@ -975,8 +965,6 @@ zlib-rs 0.6.8: Zlib
     https://github.com/trifectatechfoundation/zlib-rs
 zmij 1.0.23: MIT
     https://github.com/dtolnay/zmij
-zruntime 0.2.4: MIT
-    https://github.com/z-galaxy/zruntime
 zune-core 0.5.3: MIT OR Apache-2.0 OR Zlib
     https://github.com/etemesi254/zune-image
 zune-jpeg 0.5.15: MIT OR Apache-2.0 OR Zlib
@@ -999,7 +987,7 @@ arrayvec 0.7.8 (LICENSE-APACHE)
 asn1-rs 0.7.2 (LICENSE-APACHE)
 asn1-rs-derive 0.6.0 (LICENSE-APACHE)
 async-channel 2.5.0 (LICENSE-APACHE)
-async-executor 1.14.0 (LICENSE-APACHE)
+async-executor 1.14.1 (LICENSE-APACHE)
 async-global-executor 2.4.1 (LICENSE-APACHE)
 async-io 2.6.0 (LICENSE-APACHE)
 async-lock 3.4.2 (LICENSE-APACHE)
@@ -1307,7 +1295,7 @@ limitations under the License.
 ====================================================================================================
 adler2 2.0.1 (LICENSE-MIT)
 async-channel 2.5.0 (LICENSE-MIT)
-async-executor 1.14.0 (LICENSE-MIT)
+async-executor 1.14.1 (LICENSE-MIT)
 async-global-executor 2.4.1 (LICENSE-MIT)
 async-io 2.6.0 (LICENSE-MIT)
 async-lock 3.4.2 (LICENSE-MIT)
@@ -1337,7 +1325,7 @@ once_cell 1.21.4 (LICENSE-MIT)
 ordered-stream 0.2.0 (LICENSE-MIT)
 parking 2.2.1 (LICENSE-MIT)
 pastey 0.2.3 (LICENSE-MIT)
-pin-project-lite 0.2.17 (LICENSE-MIT)
+pin-project-lite 0.2.19 (LICENSE-MIT)
 piper 0.2.5 (LICENSE-MIT)
 polling 3.11.0 (LICENSE-MIT)
 proc-macro-crate 3.5.0 (LICENSE-MIT)
@@ -1348,9 +1336,9 @@ rustc-hash 2.1.3 (LICENSE-MIT)
 rustix 0.38.44 (LICENSE-MIT)
 rustix 1.1.5 (LICENSE-MIT)
 rustversion 1.0.23 (LICENSE-MIT)
-serde 1.0.229 (LICENSE-MIT)
-serde_core 1.0.229 (LICENSE-MIT)
-serde_derive 1.0.229 (LICENSE-MIT)
+serde 1.0.230 (LICENSE-MIT)
+serde_core 1.0.230 (LICENSE-MIT)
+serde_derive 1.0.230 (LICENSE-MIT)
 serde_json 1.0.157 (LICENSE-MIT)
 serde_repr 0.1.21 (LICENSE-MIT)
 smol_str 0.2.2 (LICENSE-MIT)
@@ -1650,7 +1638,7 @@ naga 30.0.1 (LICENSE.APACHE)
 naga-types 30.0.1 (LICENSE.APACHE)
 normpath 1.5.2 (LICENSE-APACHE)
 num-conv 0.2.2 (LICENSE-Apache)
-pin-project-lite 0.2.17 (LICENSE-APACHE)
+pin-project-lite 0.2.19 (LICENSE-APACHE)
 raw-window-handle 0.6.2 (LICENSE-APACHE.md)
 tauri-winrt-notification 0.8.1 (LICENSE_APACHE-2.0)
 time 0.3.55 (LICENSE-Apache)
@@ -1859,9 +1847,9 @@ quote 1.0.47 (LICENSE-APACHE)
 rustc-hash 2.1.3 (LICENSE-APACHE)
 rustversion 1.0.23 (LICENSE-APACHE)
 ryu 1.0.23 (LICENSE-APACHE)
-serde 1.0.229 (LICENSE-APACHE)
-serde_core 1.0.229 (LICENSE-APACHE)
-serde_derive 1.0.229 (LICENSE-APACHE)
+serde 1.0.230 (LICENSE-APACHE)
+serde_core 1.0.230 (LICENSE-APACHE)
+serde_derive 1.0.230 (LICENSE-APACHE)
 serde_json 1.0.157 (LICENSE-APACHE)
 serde_repr 0.1.21 (LICENSE-APACHE)
 syn 2.0.119 (LICENSE-APACHE)
@@ -2279,6 +2267,75 @@ zune-jpeg 0.5.15 (LICENSE-APACHE)
 
 
 ====================================================================================================
+icu_collections 2.3.0 (LICENSE)
+icu_locale_core 2.3.0 (LICENSE)
+icu_normalizer 2.3.0 (LICENSE)
+icu_normalizer_data 2.3.0 (LICENSE)
+icu_properties 2.3.0 (LICENSE)
+icu_properties_data 2.3.0 (LICENSE)
+icu_provider 2.3.1 (LICENSE)
+litemap 0.8.3 (LICENSE)
+potential_utf 0.1.6 (LICENSE)
+tinystr 0.8.4 (LICENSE)
+writeable 0.6.4 (LICENSE)
+yoke 0.8.3 (LICENSE)
+yoke-derive 0.8.4 (LICENSE)
+zerofrom 0.1.8 (LICENSE)
+zerofrom-derive 0.1.8 (LICENSE)
+zerotrie 0.2.5 (LICENSE)
+zerovec 0.11.8 (LICENSE)
+zerovec-derive 0.11.6 (LICENSE)
+====================================================================================================
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 2020-2024 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+SPDX-License-Identifier: Unicode-3.0
+
+—
+
+Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
+ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
+
+
+====================================================================================================
 windows 0.62.2 (license-apache-2.0)
 windows-collections 0.3.2 (license-apache-2.0)
 windows-core 0.62.2 (license-apache-2.0)
@@ -2290,14 +2347,12 @@ windows-numerics 0.3.1 (license-apache-2.0)
 windows-result 0.4.1 (license-apache-2.0)
 windows-strings 0.5.1 (license-apache-2.0)
 windows-sys 0.52.0 (license-apache-2.0)
-windows-sys 0.60.2 (license-apache-2.0)
+windows-sys 0.59.0 (license-apache-2.0)
 windows-sys 0.61.2 (license-apache-2.0)
 windows-targets 0.52.6 (license-apache-2.0)
-windows-targets 0.53.5 (license-apache-2.0)
 windows-threading 0.2.1 (license-apache-2.0)
 windows-version 0.1.7 (license-apache-2.0)
 windows_x86_64_gnullvm 0.52.6 (license-apache-2.0)
-windows_x86_64_gnullvm 0.53.1 (license-apache-2.0)
 ====================================================================================================
 
                                  Apache License
@@ -2515,14 +2570,12 @@ windows-numerics 0.3.1 (license-mit)
 windows-result 0.4.1 (license-mit)
 windows-strings 0.5.1 (license-mit)
 windows-sys 0.52.0 (license-mit)
-windows-sys 0.60.2 (license-mit)
+windows-sys 0.59.0 (license-mit)
 windows-sys 0.61.2 (license-mit)
 windows-targets 0.52.6 (license-mit)
-windows-targets 0.53.5 (license-mit)
 windows-threading 0.2.1 (license-mit)
 windows-version 0.1.7 (license-mit)
 windows_x86_64_gnullvm 0.52.6 (license-mit)
-windows_x86_64_gnullvm 0.53.1 (license-mit)
 ====================================================================================================
 
     MIT License
@@ -2546,75 +2599,6 @@ windows_x86_64_gnullvm 0.53.1 (license-mit)
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE
-
-
-====================================================================================================
-icu_collections 2.3.0 (LICENSE)
-icu_locale_core 2.3.0 (LICENSE)
-icu_normalizer 2.3.0 (LICENSE)
-icu_normalizer_data 2.3.0 (LICENSE)
-icu_properties 2.3.0 (LICENSE)
-icu_properties_data 2.3.0 (LICENSE)
-icu_provider 2.3.1 (LICENSE)
-litemap 0.8.3 (LICENSE)
-potential_utf 0.1.6 (LICENSE)
-tinystr 0.8.4 (LICENSE)
-writeable 0.6.4 (LICENSE)
-yoke 0.8.3 (LICENSE)
-yoke-derive 0.8.4 (LICENSE)
-zerofrom 0.1.8 (LICENSE)
-zerofrom-derive 0.1.8 (LICENSE)
-zerotrie 0.2.5 (LICENSE)
-zerovec 0.11.8 (LICENSE)
-zerovec-derive 0.11.6 (LICENSE)
-====================================================================================================
-
-UNICODE LICENSE V3
-
-COPYRIGHT AND PERMISSION NOTICE
-
-Copyright © 2020-2024 Unicode, Inc.
-
-NOTICE TO USER: Carefully read the following legal agreement. BY
-DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
-SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
-TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
-DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of data files and any associated documentation (the "Data Files") or
-software and any associated documentation (the "Software") to deal in the
-Data Files or Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, and/or sell
-copies of the Data Files or Software, and to permit persons to whom the
-Data Files or Software are furnished to do so, provided that either (a)
-this copyright and permission notice appear with all copies of the Data
-Files or Software, or (b) this copyright and permission notice appear in
-associated Documentation.
-
-THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
-KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
-THIRD PARTY RIGHTS.
-
-IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
-BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
-OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
-WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
-ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
-FILES OR SOFTWARE.
-
-Except as contained in this notice, the name of a copyright holder shall
-not be used in advertising or otherwise to promote the sale, use or other
-dealings in these Data Files or Software without prior written
-authorization of the copyright holder.
-
-SPDX-License-Identifier: Unicode-3.0
-
-—
-
-Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
-ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 
 ====================================================================================================
@@ -2692,51 +2676,12 @@ THE SOFTWARE.
 
 
 ====================================================================================================
-zbus 5.19.0 (LICENSE)
-zbus 6.3.0 (LICENSE)
-zbus_macros 5.19.0 (LICENSE)
-zbus_macros 6.6.0 (LICENSE)
-zbus_names 4.3.4 (LICENSE)
-zbus_utils 6.2.0 (LICENSE)
-zbus_xml 5.2.1 (LICENSE)
-zvariant 5.15.0 (LICENSE)
-zvariant_derive 5.15.0 (LICENSE)
-====================================================================================================
-
-Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
-====================================================================================================
 crc32fast 1.5.2 (LICENSE-APACHE)
 foreign-types 0.5.0 (LICENSE-APACHE)
 foreign-types-macros 0.2.4 (LICENSE-APACHE)
 foreign-types-shared 0.3.1 (LICENSE-APACHE)
 hex 0.4.3 (LICENSE-APACHE)
-notify-rust 4.19.0 (LICENSE-Apache)
+notify-rust 4.18.2 (LICENSE-Apache)
 quick-error 2.0.1 (LICENSE-APACHE)
 unicode-general-category 1.1.0 (LICENSE)
 ====================================================================================================
@@ -3543,6 +3488,42 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+====================================================================================================
+zbus 5.19.1 (LICENSE)
+zbus_macros 5.19.1 (LICENSE)
+zbus_names 4.3.4 (LICENSE)
+zbus_xml 5.2.1 (LICENSE)
+zvariant 5.15.0 (LICENSE)
+zvariant_derive 5.15.0 (LICENSE)
+====================================================================================================
+
+Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 
 ====================================================================================================
@@ -12717,7 +12698,7 @@ https://github.com/nvzqz/fruity/blob/320efcf715c2c5fbd2f3084f671f2be2e03a6f2b/LI
 
 
 ====================================================================================================
-notify-rust 4.19.0 (LICENSE-MIT)
+notify-rust 4.18.2 (LICENSE-MIT)
 ====================================================================================================
 
 MIT License
@@ -17821,7 +17802,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 
 ====================================================================================================
-zcheapstr 1.1.0 (LICENSE)
+zcheapstr 1.4.0 (LICENSE)
 ====================================================================================================
 
 Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -17905,41 +17886,4 @@ freely, subject to the following restrictions:
    misrepresented as being the original software.
 
 3. This notice may not be removed or altered from any source distribution.
-
-
-====================================================================================================
-zruntime 0.2.4 (LICENSE)
-====================================================================================================
-
-Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
-benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
-(https://github.com/smol-rs/async-broadcast), under the license above and this notice:
-
-Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
