@@ -3,6 +3,12 @@
 <!-- One line per paragraph and per list item in this file: a version's section becomes the text of its GitHub
      release, where a line break inside a paragraph would show. -->
 
+## 0.2.3 (2026-12-29)
+
+### Fixed
+
+- Linux, security: a crafted D-Bus message from another program could cut the app off from D-Bus, which it needs for setting up the connection, for the tray icon and for notifications. The D-Bus library (zbus) is updated to a version with the fix ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)). macOS and Windows are not affected.
+
 ## 0.2.2 (2026-12-13)
 
 ### Added
